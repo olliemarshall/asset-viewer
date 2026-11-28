@@ -1,3 +1,4 @@
+import {makeStencil} from "./asset-geometry.js";
 // Experimental, colour-independent image template matcher. No external
 // services, uploaded PDFs, or bundled reference-standard symbol images.
 const INK = 195;
@@ -64,7 +65,7 @@ function variant(t,longSide) {
   }
   if(on.length<7||off.length<5)return null;
   const anchor=on.reduce((best,p)=>Math.hypot(p[0]-w/2,p[1]-h/2)<Math.hypot(best[0]-w/2,best[1]-h/2)?p:best,on[0]);
-  return {w,h,anchor,on:sample(on,64),off:sample(off,40)};
+  return {w,h,anchor,on:sample(on,64),off:sample(off,40),stencil:makeStencil(mask,w,h)};
 }
 
 function dilate(mask,w,h){
@@ -121,7 +122,7 @@ export async function findSymbolMatches(target,template,{minSize=12,maxSize=36,r
       if(score<threshold||clear/off.length<0.70)continue;
       const cx=x+v.w/2,cy=y+v.h/2;
       const key=Math.floor(cx/cellSize)+":"+Math.floor(cy/cellSize);
-      const match={x:cx/w,y:cy/h,width:v.w/w,height:v.h/h,score};
+      const match={x:cx/w,y:cy/h,width:v.w/w,height:v.h/h,score,stencil:v.stencil};
       if(!cells.has(key)||score>cells.get(key).score)cells.set(key,match);
     }
     done++;
