@@ -1,5 +1,7 @@
 import JSZip from "jszip";
+import {drnCells} from "./deliverables.js";
 export const WORD_FORMS={
+ deliverable:{form:"F0044",issue:"9",fingerprint:"7e6c8809854e66b82cc8826ee10a4b933aa0bf88a72d9e80488e44457a5f6daa",size:279983},
  tq:{form:"F0049",issue:"2",fingerprint:"7cd1f519c60275cfb7266f256dc2b04138cd876a166cafd8d40f2228beb99540",size:250310},
  rfi:{form:"F0052",issue:"1",fingerprint:"4799b9a2571a30d253b40131482c9d6e40954bd422abf52b5521c1512bb90ce0",size:128071}
 };
@@ -28,6 +30,7 @@ export function fromBase64(s){
  return Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer;
 }
 export function mappedCells(project,record){
+ if(record.kind==="deliverable")return drnCells(project,record);
  const d=record.details||{};
  const cells=[
  [0,2,0,project.name],[0,3,0,project.reference],[0,4,0,record.reference],
@@ -63,7 +66,7 @@ export async function populateWord(bytes,project,record){
  const doc=new DOMParser().parseFromString(await entry.async("string"),"application/xml");
  if(doc.getElementsByTagName("parsererror").length)throw Error("Invalid Word XML.");
  const body=children(doc.documentElement,"body")[0],tables=children(body,"tbl");
- const expected=record.kind==="tq"?2:4;
+ const expected=record.kind==="rfi"?4:2;
  if(tables.length!==expected)throw Error("Unexpected template table layout.");
  const extraRows=record.kind==="tq"&&Array.isArray(record.details?.word_extra_options)?record.details.word_extra_options:[];
  if(extraRows.length>10)throw Error("Too many solution rows for this template.");
@@ -74,7 +77,7 @@ export async function populateWord(bytes,project,record){
    const ps=children(cell,"p");
    // Reuse a trailing empty paragraph if available; otherwise append a line
    // after the original label. Never erase the controlled template's wording.
-   const p=ps.find((p,i)=>i>0&&!p.textContent.trim()&&!p.getElementsByTagNameNS(NS,"drawing").length)||doc.createElementNS(NS,"w:p");
+   const p=ps.find((p,i)=>(record.kind==="deliverable"||i>0)&&!p.textContent.trim()&&!p.getElementsByTagNameNS(NS,"drawing").length)||doc.createElementNS(NS,"w:p");
    if(!p.parentNode)cell.appendChild(p);
    appendText(doc,p,value);
  }
