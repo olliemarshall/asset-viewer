@@ -14,9 +14,9 @@ begin
  insert into public.projects(organisation_id,name,reference) values(oid,'Other project','F2') returning id into other;
  perform public.configure_project_engineer(pid,'sw-folders-'||e::text||'@example.invalid','Test editor','Engineer',false,true);
  perform public.configure_project_engineer(pid,'sw-folders-'||v::text||'@example.invalid','Test viewer','Project Management',false,true);
- insert into public.schemes(project_id,name) values(pid,'Test root') returning id into sid;
- insert into public.schemes(project_id,name) values(pid,'Empty root') returning id into emptyroot;
- insert into public.schemes(project_id,name) values(other,'Other root') returning id into otherroot;
+ insert into public.schemes(project_id,name,reference) values(pid,'Test root','S1') returning id into sid;
+ insert into public.schemes(project_id,name,reference) values(pid,'Empty root','S2') returning id into emptyroot;
+ insert into public.schemes(project_id,name,reference) values(other,'Other root','S3') returning id into otherroot;
  insert into public.drawing_folders(scheme_id,name) values(otherroot,'Other folder') returning id into otherfolder;
  insert into public.drawing_folders(scheme_id,name) values(sid,'Parent folder') returning id into fid;
  insert into public.drawing_folders(scheme_id,parent_id,name) values(sid,fid,'Child') returning id into child;
