@@ -1,0 +1,11 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {buildDrawingRecord,assertCurrentCalloff,hasDrawingContext} from "../lib/drawing-actions.js";
+const project={id:"p",reference:"TEST"};
+const drawing={id:"d",scheme_id:"s",reference:"D01",revision:"C",title:"Example plan"};
+const calloff={id:"auto:S123",label:"S123",type:"signal",x:.4,y:.6};
+const base={project,drawing,calloff,version:3,meeting:{meetingType:"IDC",meetingRef:"M01",meetingDate:"2026-11-28"},entry:{comment:"Check interface",owner:"Test engineer",status:"open",due_date:"2026-12-01"},reference:"R01"};
+test("minute uses existing register and drawing context",()=>{const r=buildDrawingRecord({...base,mode:"minute"});assert.equal(r.kind,"idc");assert.equal(r.details.idc_minute,true);assert.equal(r.details.idc_revision,"C");assert.equal(r.details.sw_calloff_version,3);assert.equal(r.details.sw_calloff_id,calloff.id);assert.ok(hasDrawingContext(r));});
+test("draft TQ populates document fields",()=>{const r=buildDrawingRecord({...base,mode:"tq"});assert.equal(r.kind,"tq");assert.equal(r.status,"draft");assert.equal(r.details.word_doc_ref,"D01 · Rev C");assert.equal(r.details.question,"Check interface");});
+test("IDC action needs owner; unsaved source and invalid date rejected",()=>{assert.throws(()=>buildDrawingRecord({...base,mode:"action",entry:{...base.entry,owner:""}}),/owner/);assert.throws(()=>buildDrawingRecord({...base,mode:"minute",version:0}),/Save/);assert.throws(()=>buildDrawingRecord({...base,mode:"minute",meeting:{...base.meeting,meetingDate:"2026-02-30"}}),/meeting/);});
+test("stale and dismissed calloffs rejected",()=>{const snapshot={version:3,payload:{extracted:[{label:"S123"}],records:{overrides:{}}}};assert.doesNotThrow(()=>assertCurrentCalloff(snapshot,calloff.id,3));assert.throws(()=>assertCurrentCalloff(snapshot,calloff.id,2),/changed/);snapshot.payload.records.overrides[calloff.id]={dismissed:true};assert.throws(()=>assertCurrentCalloff(snapshot,calloff.id,3),/missing/);});
