@@ -50,7 +50,7 @@ export function parseP6Page(page){
  if(start&&finish&&finish<start)flags.push('Finish before start');if(!duration)flags.push('Duration missing');
  if([fields.start,fields.finish,fields.baselineStart,fields.baselineFinish].some(v=>/[- ][a-z]{3}[- ]\d{2}(?:\s+A|\*)?$/i.test(v||'')))flags.push('Short year interpreted as 20xx');
  if(/\.\.\.$|…$/.test(name))flags.push('Name truncated in printed table');
- activities.push({page:page.page,sourceY:Math.round(row.y*100)/100,id,name,kind,milestone,duration,start,finish,baselineStart,baselineFinish,startRaw:fields.start||'',finishRaw:fields.finish||'',baselineStartRaw:fields.baselineStart||'',baselineFinishRaw:fields.baselineFinish||'',review:flags.join('; ')||'Verify against source',raw,indent:idCells[0]?.x??nameCells[0]?.x??0});
+ activities.push({page:page.page,sourceY:Math.round(row.y*100)/100,id,name,kind,milestone,duration,start,finish,baselineStart,baselineFinish,startRaw:fields.start||'',finishRaw:fields.finish||'',baselineStartRaw:fields.baselineStart||'',baselineFinishRaw:fields.baselineFinish||'',review:flags.join('; ')||'Verify against source',raw,layout:'Primavera P6',indent:idCells[0]?.x??nameCells[0]?.x??0,indentUnits:((idCells[0]?.x??nameCells[0]?.x??col.id.x)-col.id.x)/Math.max(1,height)});
  }
  return {activities,warnings,layout:'Primavera P6'};
 }
