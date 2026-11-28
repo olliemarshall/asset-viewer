@@ -1,0 +1,13 @@
+"use client";
+import {useState,useRef} from "react";
+import {WORD_FORMS,identifyWord,populateWord} from "../lib/native-word";
+export default function DeliverableDRN({project,record}){
+ const [file,setFile]=useState(null),[permitted,setPermitted]=useState(false),[error,setError]=useState(""),[busy,setBusy]=useState(false),[notice,setNotice]=useState("");
+ const lock=useRef(false),form=WORD_FORMS.deliverable;
+ async function generate(e){e.preventDefault();if(lock.current||!file||!permitted)return;lock.current=true;setBusy(true);setError("");setNotice("");
+ try{if(file.size!==form.size)throw Error("Select the exact unchanged F0044 Issue 9 original from the supplied standards pack.");const bytes=await file.arrayBuffer();await identifyWord(bytes,"deliverable");const blob=await populateWord(bytes,project,record);const url=URL.createObjectURL(blob);const name=record.reference.replace(/[^a-z0-9._-]/gi,"_").slice(0,100)||"deliverable";Object.assign(document.createElement("a"),{href:url,download:"F0044-"+name+"-v"+record.version+"-DRAFT.docx"}).click();setTimeout(()=>URL.revokeObjectURL(url),1000);setNotice("Working draft generated from saved record v"+record.version+". Inspect all pages in Word before circulation.");}catch(e){setError(e.message);}finally{lock.current=false;setBusy(false);}}
+ return <section className="swFormPanel"><h3>Design Review Notice · F0044 Issue 9</h3><p className="note">Populate the exact mapped original from the authorised standards pack using saved deliverable {record.reference} · v{record.version}. The original and generated Word file remain on this device. No original template is embedded or uploaded.</p>
+ <form className="swForm" onSubmit={generate}><label>Original F0044 Issue 9 (.docx)<input type="file" accept=".docx" required disabled={busy} onChange={e=>{setFile(e.target.files?.[0]||null);setPermitted(false);}}/></label><label className="nativePermission"><input type="checkbox" checked={permitted} disabled={busy} onChange={e=>setPermitted(e.target.checked)}/>I am authorised to use this template and have checked the applicable issue.</label><button className="swPrimary" disabled={!file||!permitted||busy}>{busy?"Generating…":"Download populated DRN draft"}</button></form>
+ {error&&<p className="error" role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
+ <p className="note">Only project, deliverable and recorded administrative header fields are populated. Reviewer names, signatures, dates received, review level, category, comments, issue and close-out decisions remain untouched. No official submission is made.</p></section>;
+}
