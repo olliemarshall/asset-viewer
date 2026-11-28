@@ -2,7 +2,7 @@ import {allRows,check} from "./master-assets.js";
 import {calendarVariance} from "./programme-register.js";
 import {validDay} from "./assurance-tracking.js";
 export const linksForProject=(db,pid)=>allRows(()=>db.from("programme_deliverable_links").select("*").eq("project_id",pid).is("removed_at",null).order("id"));
-export const deliverablesForProject=(db,pid)=>allRows(()=>db.from("assurance_records").select("id,reference,title,status,owner,due_date,details,version,kind").eq("project_id",pid).eq("kind","deliverable").order("id"));
+export const deliverablesForProject=(db,pid)=>allRows(()=>db.from("assurance_records").select("id,project_id,reference,title,status,owner,due_date,details,version,kind").eq("project_id",pid).eq("kind","deliverable").order("id"));
 export const linkedSourceRows=(db,pid,revision)=>allRows(()=>db.from("programme_activity_rows").select("revision_id,row_no,activity_id,name,kind,start_date,finish_date").eq("project_id",pid).eq("revision_id",revision).order("row_no"));
 export async function linkDeliverable(db,pid,row,options){
  return check(await db.rpc("link_programme_deliverable",{pid,rid:row.revisionId,source_row:row.rowNo,did:options.deliverableId||null,link_purpose:options.purpose,basis:options.basis,new_reference:options.reference||null,new_title:options.title||null,copy_date:!!options.copyDate}));
