@@ -31,3 +31,23 @@ export function relationshipState(link,deliverable,target){
  const unresolved=link.relation==="issue"&&!!target&&!(["closed","withdrawn"].includes(target.status)||target.status==="note"&&target.details?.idc_minute===true);
  return {historical,unavailable:!!unavailable,changed,unresolved,attention:historical||!!unavailable||changed||unresolved};
 }
+
+export async function projectDeliveryRelationships(db,pid){
+ const links=await allRows(()=>db.from("deliverable_relationships").select("*").eq("project_id",pid).is("removed_at",null).order("id"));
+ const ids=[...new Set(links.map(l=>l.record_id).filter(Boolean))],drawingIds=[...new Set(links.map(l=>l.drawing_id).filter(Boolean))];
+ const [records,drawings]=await Promise.all([loadRelatedRecords(db,pid,ids),(async()=>{const rows=[];for(let i=0;i<drawingIds.length;i+=50)rows.push(...check(await db.from("drawings").select("id,upload_status").in("id",drawingIds.slice(i,i+50))));return rows;})()]);
+ return {links,targets:new Map([...records,...drawings].map(r=>[r.id,r]))};
+}
+export function deliveryRelationshipSummary(links,targets,deliverable){
+ const totals={design:0,unresolved:0,changed:0,unavailable:0,historical:0};
+ for(const link of links){
+  if(link.deliverable_id!==deliverable?.id||link.removed_at)continue;
+  const v=relationshipState(link,deliverable,targets.get(link.drawing_id||link.record_id));
+  if(v.historical){totals.historical++;continue;}
+  if(link.relation==="design"&&!v.unavailable)totals.design++;
+  if(v.unresolved)totals.unresolved++;
+  if(v.changed)totals.changed++;
+  if(v.unavailable)totals.unavailable++;
+ }
+ return totals;
+}
