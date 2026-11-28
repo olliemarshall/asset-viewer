@@ -1,0 +1,8 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {requireLocalCapability,validateLocalFile,extractEvidence,evidenceCsv,LIMITS} from "../lib/private-intelligence.js";
+test("remote or unknown capability is rejected",()=>{assert.throws(()=>requireLocalCapability("remote_ai"),/disabled/);assert.throws(()=>requireLocalCapability("constructor"),/disabled/);assert.equal(requireLocalCapability("pdf_evidence").mode,"browser-local");});
+test("input bounds and type",()=>{assert.throws(()=>validateLocalFile({name:"test.exe",size:20}),/PDF/);assert.throws(()=>validateLocalFile({name:"test.pdf",size:LIMITS.bytes+1}),/25 MiB/);assert.doesNotThrow(()=>validateLocalFile({name:"test.PDF",size:100}));});
+test("extract page-level text and explicitly flag missing text",async()=>{const rows=await extractEvidence({numPages:2,getPage:async n=>({getTextContent:async()=>({items:n===1?[{str:"Activity A",hasEOL:true},{str:"2026-11-28"}]:[]})})});assert.equal(rows[0].text,"Activity A\n2026-11-28");assert.match(rows[1].status,/No text layer/);});
+test("limits and cancellation",async()=>{await assert.rejects(extractEvidence({numPages:101}),/100-page/);const c=new AbortController();c.abort();await assert.rejects(extractEvidence({numPages:1},{signal:c.signal}),{name:"AbortError"});await assert.rejects(extractEvidence({numPages:1,getPage:async()=>({getTextContent:async()=>({items:[{str:"X".repeat(LIMITS.characters+1)}]})})}),/limits/);});
+test("CSV protects untrusted spreadsheet cells",()=>{const out=evidenceCsv([{page:1,status:"Review",text:"  =HYPERLINK(\"https://example.com\")"}],{name:"+test.pdf",fingerprint:"abc"});assert.ok(out.includes("\"'+test.pdf\""));assert.ok(out.includes("\"'  =HYPERLINK"));assert.ok(out.includes("SHA-256"));});
