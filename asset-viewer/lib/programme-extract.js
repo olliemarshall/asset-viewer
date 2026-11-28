@@ -1,3 +1,4 @@
+import {parseP6Page} from "./primavera-p6.js";
 // Conservative parser for horizontal, text-layer programme tables. No inferred dates.
 const aliases={id:/^(activity id|task id|id|activity code)$/i,name:/^(activity name|task name|activity description|description|activity|task)$/i,start:/^(start|start date|planned start|baseline start)$/i,finish:/^(finish|finish date|end date|planned finish|baseline finish)$/i,duration:/^(original duration|remaining duration|duration)$/i};
 const ignoredHeaders=/^(total float|free float|float|% complete|percent complete|activity % complete|physical % complete|predecessors?|successors?|resource names?|resources?|calendar|wbs|wbs code|status|activity status|actual start|actual finish|remaining duration|baseline duration|constraint|notes|remarks|responsible manager)$/i;
@@ -34,10 +35,12 @@ function header(line){
  return hits.sort((a,b)=>a.x-b.x);
 }
 export function parseProgrammePages(pages,{calibration=null,shortYear=true}={}){
- const activities=[],warnings=[];
+ const activities=[],warnings=[],layouts=new Set();
  for(const page of pages){
   const lines=groupLines(page.items||[]);let columns=null,found=0;
   const custom=calibration?.page===page.page?calibration:null;
+  if(!custom){const p6=parseP6Page(page);if(p6){activities.push(...p6.activities);warnings.push(...p6.warnings);layouts.add(p6.layout);if(activities.length>10000)throw Error("Programme exceeds 10,000 candidate rows; split PDF.");continue;}}
+  layouts.add("Generic table");
   if(!lines.length){warnings.push({page:page.page,line:"",reason:"No horizontal searchable text; OCR not available"});continue;}
   for(const [lineIndex,line] of lines.entries()){
    if(custom&&lineIndex<=custom.headerIndex){if(lineIndex===custom.headerIndex)columns=validateCalibration(custom,line);continue;}
@@ -71,7 +74,7 @@ export function parseProgrammePages(pages,{calibration=null,shortYear=true}={}){
  }
  const counts=new Map();for(const a of activities)if(a.id)counts.set(a.id,(counts.get(a.id)||0)+1);
  for(const a of activities)if(a.id&&counts.get(a.id)>1)a.review+="; Duplicate activity ID — review";
- return {activities,warnings};
+ return {activities,warnings,layouts:[...layouts]};
 }
 
 // A user selects the actual visible header cells; never invent coordinates from flattened text.
