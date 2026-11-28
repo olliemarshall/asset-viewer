@@ -70,4 +70,15 @@ create function public.remove_programme_deliverable_link(pid uuid,lid uuid)
 returns void language sql security invoker set search_path='' as $$select workspace_private.remove_programme_deliverable_link(pid,lid);$$;
 revoke all on function public.remove_programme_deliverable_link(uuid,uuid) from public,anon;
 grant execute on function public.remove_programme_deliverable_link(uuid,uuid) to authenticated;
+
+-- Empty-only folder deletion. Existing RESTRICT foreign keys prevent deleting a
+-- folder containing a document, child folder, or master asset (for root folders).
+-- No PDF/storage deletion and no cascading deletion are granted.
+grant delete on public.drawing_folders to authenticated;
+create policy folders_delete_empty on public.drawing_folders for delete to authenticated
+using(workspace_private.drawing_scheme_access(scheme_id,true));
+grant delete on public.schemes to authenticated;
+create policy scheme_delete_empty on public.schemes for delete to authenticated
+using(workspace_private.project_access(project_id,true) and exists(select 1 from public.projects p where p.id=project_id and p.status='active'));
+
 commit;
