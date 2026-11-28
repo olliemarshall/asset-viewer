@@ -16,9 +16,11 @@ begin
  perform public.configure_project_engineer(pid,'sw-delivery-'||v::text||'@example.invalid','Test viewer','Project Management',false,true);
  insert into public.schemes(project_id,name,reference) values(pid,'Test root','S1') returning id into sid;
  insert into public.schemes(project_id,name,reference) values(other,'Other root','S2') returning id into other_sid;
- insert into public.drawings(scheme_id,title,reference,revision,discipline,filename,byte_size,fingerprint,upload_status) values(sid,'Synthetic design','DR1','P01','Signalling','test.pdf',10,repeat('a',64),'ready') returning id into dr;
+ insert into public.drawings(scheme_id,title,reference,revision,discipline,filename,byte_size,fingerprint) values(sid,'Synthetic design','DR1','P01','Signalling','test.pdf',10,repeat('a',64)) returning id into dr;
+ update public.drawings set upload_status='ready' where id=dr;
  insert into public.drawings(scheme_id,title,reference,revision,discipline,filename,byte_size,fingerprint) values(sid,'Pending','DR2','P01','Signalling','pending.pdf',10,repeat('b',64)) returning id into pending;
- insert into public.drawings(scheme_id,title,reference,revision,discipline,filename,byte_size,fingerprint,upload_status) values(other_sid,'Other','DR3','P01','Signalling','other.pdf',10,repeat('c',64),'ready') returning id into other_dr;
+ insert into public.drawings(scheme_id,title,reference,revision,discipline,filename,byte_size,fingerprint) values(other_sid,'Other','DR3','P01','Signalling','other.pdf',10,repeat('c',64)) returning id into other_dr;
+ update public.drawings set upload_status='ready' where id=other_dr;
  insert into public.assurance_records(project_id,kind,reference,title,details) values(pid,'deliverable','D1','Design','{"revision":"P01"}') returning id,version into did,dver;
  insert into public.assurance_records(project_id,kind,reference,title,status) values(pid,'tq','T1','Issue','open') returning id,version into issue,tver;
  insert into public.assurance_records(project_id,kind,reference,title) values(other,'tq','T2','Other') returning id into other_issue;
