@@ -72,7 +72,7 @@ export default function SharedWorkspace() {
   return <main className="workspaceShell"><Header/><section className="workspaceContent">
     <div className="workspaceEyebrow">SHARED WORKSPACE · DEVELOPMENT</div>
     <h1 className="workspaceTitle">{signup?"Create an account":"Sign in"}</h1>
-    <p className="workspaceLead">Access persistent organisation, project and scheme records.</p>
+    <p className="workspaceLead">Access persistent organisation, project and document records.</p>
     <form className="schemeForm sharedAuth" onSubmit={submit}>
       <label>Email<input type="email" autoComplete="email" required value={email} onChange={e=>setEmail(e.target.value)}/></label>
       <label>Password<input type="password" autoComplete={signup?"new-password":"current-password"} minLength={signup?8:1} required value={password} onChange={e=>setPassword(e.target.value)}/></label>
@@ -97,14 +97,14 @@ function Portfolio({user}){
   const [projectId,setProjectId]=useState("");
   const [schemeId,setSchemeId]=useState("");
   const [projectTab,setProjectTab]=useState("schemes");
-  const [schemeTab,setSchemeTab]=useState("drawings");
+  const [folderDirty,setFolderDirty]=useState(false);
   const [initialAssetId,setInitialAssetId]=useState("");
   const [initialDrawing,setInitialDrawing]=useState(null);
-  function openMasterAsset(asset){const p=projects.find(p=>p.id===asset.project_id);if(!p)return;setOrgId(p.organisation_id);setProjectId(p.id);setSchemeId(asset.scheme_id);setPersonal(false);setSchemeTab("assets");setInitialAssetId(asset.id);setInitialDrawing(null);cancelForm();}
-  function openLinkedDrawing(drawing,calloffId){setSchemeId(drawing.scheme_id);setSchemeTab("drawings");setInitialDrawing({drawingId:drawing.id,calloffId});cancelForm();}
+  function openMasterAsset(asset){const p=projects.find(p=>p.id===asset.project_id);if(!p)return;setOrgId(p.organisation_id);setProjectId(p.id);setSchemeId("");setPersonal(false);setProjectTab("assets");setFolderDirty(false);setInitialAssetId(asset.id);setInitialDrawing(null);cancelForm();}
+  function openLinkedDrawing(drawing,calloffId){setSchemeId(drawing.scheme_id);setProjectTab("schemes");setFolderDirty(false);setInitialDrawing({drawingId:drawing.id,calloffId});cancelForm();}
   const [personal,setPersonal]=useState(false);
   const [initialRecord,setInitialRecord]=useState(null);
-  function openAssuranceRecord(record){const target=projects.find(p=>p.id===record.project_id);if(target){setOrgId(target.organisation_id);setProjectId(target.id);setSchemeId("");}setPersonal(false);setInitialRecord({id:record.id,kind:record.kind});setProjectTab("assurance");cancelForm();}
+  function openAssuranceRecord(record){setFolderDirty(false);const target=projects.find(p=>p.id===record.project_id);if(target){setOrgId(target.organisation_id);setProjectId(target.id);setSchemeId("");}setPersonal(false);setInitialRecord({id:record.id,kind:record.kind});setProjectTab("assurance");cancelForm();}
   const [orgName,setOrgName]=useState("");
   const [projectDraft,setProjectDraft]=useState(emptyProject);
   const [schemeDraft,setSchemeDraft]=useState(emptyScheme);
@@ -157,7 +157,7 @@ function Portfolio({user}){
       :db.from("projects").insert({...values,organisation_id:orgId}).select("id").single(),data=>{setProjectDraft(emptyProject);setEditingProject(null);setProjectId(data.id);setSchemeId("");setForm(null);setSearch("");});
   }
   function saveScheme(e){
-    e.preventDefault();const values={name:schemeDraft.name.trim(),reference:schemeDraft.reference.trim(),location:schemeDraft.location.trim(),description:schemeDraft.description.trim()};
+    e.preventDefault();const values={name:schemeDraft.name.trim(),reference:editingScheme?schemeDraft.reference.trim():"FOLDER-"+crypto.randomUUID(),location:schemeDraft.location.trim(),description:schemeDraft.description.trim()};
     write(()=>editingScheme
       ?db.from("schemes").update(values).eq("id",editingScheme).select("id").single()
       :db.from("schemes").insert({...values,project_id:project.id}).select("id").single(),()=>{setSchemeDraft(emptyScheme);setEditingScheme(null);setForm(null);});
@@ -167,14 +167,15 @@ function Portfolio({user}){
     if(!window.confirm((status==="archived"?"Archive ":"Restore ")+item.name+"?"))return;
     write(()=>db.from(table).update({status}).eq("id",item.id).select("id").single());
   }
-  function chooseOrg(id){setPersonal(false);setInitialRecord(null);setProjectTab("schemes");setSearch("");setForm(null);setOrgId(id);setProjectId("");setSchemeId("");setEditingProject(null);setProjectDraft(emptyProject);setEditingScheme(null);setSchemeDraft(emptyScheme);}
-  function chooseProject(id){setPersonal(false);setInitialRecord(null);setProjectTab("schemes");setSearch("");setForm(null);setProjectId(id);setSchemeId("");setEditingScheme(null);setSchemeDraft(emptyScheme);}
+  function chooseOrg(id){if(folderDirty&&!window.confirm("Discard unsaved drawing call-offs?"))return;setFolderDirty(false);setPersonal(false);setInitialRecord(null);setProjectTab("schemes");setSearch("");setForm(null);setOrgId(id);setProjectId("");setSchemeId("");setInitialDrawing(null);setInitialAssetId("");setEditingProject(null);setProjectDraft(emptyProject);setEditingScheme(null);setSchemeDraft(emptyScheme);}
+  function openProjectTeam(id){if(folderDirty&&!window.confirm("Discard unsaved drawing call-offs?"))return;setFolderDirty(false);setPersonal(false);setProjectId(id);setSchemeId("");setInitialDrawing(null);setInitialAssetId("");setInitialRecord(null);setProjectTab("team");setSearch("");cancelForm();}
+  function chooseProject(id){if(folderDirty&&!window.confirm("Discard unsaved drawing call-offs?"))return;setFolderDirty(false);setPersonal(false);setInitialRecord(null);setProjectTab("schemes");setSearch("");setForm(null);setProjectId(id);setSchemeId("");setInitialDrawing(null);setInitialAssetId("");setEditingScheme(null);setSchemeDraft(emptyScheme);}
   const matches=item=>[item.name,item.reference,item.description,item.location].some(v=>String(v||"").toLowerCase().includes(search.trim().toLowerCase()));
   const orgProjects=projects.filter(p=>p.organisation_id===orgId);
   const projectSchemes=schemes.filter(s=>s.project_id===project?.id);
   const filtered=orgProjects.filter(p=>(showArchived||p.status==="active")&&matches(p));
   const filteredSchemes=projectSchemes.filter(s=>(showArchived||s.status==="active")&&matches(s));
-  const chooseScheme=id=>{setSchemeTab("drawings");setInitialDrawing(null);setInitialAssetId("");setProjectTab("schemes");setSchemeId(id);setForm(null);setSearch("");};
+  const chooseScheme=id=>{if(folderDirty&&!window.confirm("Discard unsaved drawing call-offs?"))return;setFolderDirty(false);setInitialDrawing(null);setInitialAssetId("");setProjectTab("schemes");setSchemeId(id);setForm(null);setSearch("");};
   const cancelForm=()=>{setForm(null);setEditingProject(null);setEditingScheme(null);setProjectDraft(emptyProject);setSchemeDraft(emptyScheme);setOrgName("");};
   function newProject(){cancelForm();setForm("project");}
   function newScheme(){cancelForm();setForm("scheme");}
@@ -188,17 +189,19 @@ function Portfolio({user}){
       <div className="swNavLabel">PORTFOLIO</div><button className={"swNavLink"+(personal?" active":"")} disabled={busy} onClick={()=>{chooseProject("");setPersonal(true);}}>◉ My workspace</button>
       <button className={"swNavLink"+(!project&&!personal?" active":"")} disabled={busy} onClick={()=>chooseProject("")}>▦ All projects</button>
       {orgProjects.filter(p=>p.status==="active"||showArchived||p.id===projectId).map(p=><button key={p.id} title={p.name} className={"swNavLink swNavProject"+(p.id===projectId?" active":"")} disabled={busy} onClick={()=>chooseProject(p.id)}><span>▰</span><span>{p.name}</span></button>)}
+      {project&&<><div className="swNavLabel">PROJECT ADMINISTRATION</div><button className={"swNavLink"+(projectTab==="team"?" active":"")} aria-current={projectTab==="team"?"page":undefined} disabled={busy} onClick={()=>openProjectTeam(project.id)}><span aria-hidden="true">◎</span> Engineering team &amp; access</button></>}
+      {project&&projectTab!=="team"&&<><div className="swNavLabel">PROJECT FOLDERS</div><button className={"swNavLink"+(!scheme&&projectTab==="schemes"?" active":"")} onClick={()=>chooseScheme("")}>▦ Project root</button>{projectSchemes.filter(s=>s.status==="active"||showArchived||s.id===schemeId).map(s=><button key={s.id} className={"swNavLink swNavProject swFolderNav"+(s.id===schemeId?" active":"")} title={s.name} onClick={()=>chooseScheme(s.id)}><span className="folderGlyph" aria-hidden="true">▰</span><span>{s.name}</span></button>)}</>}
       <div className="swNavFoot"><span className="note">{org?(admin?"Organisation administrator":"Organisation member"):"No organisation selected"}</span><Link href="/projects">Standalone prototype ↗</Link></div>
     </aside>
     <main className="swMain">
-      <nav className="swBreadcrumb" aria-label="Breadcrumb"><button disabled={busy} onClick={()=>chooseProject("")}>Projects</button>{project&&<><span>›</span><button disabled={busy} onClick={()=>chooseScheme("")}>{project.name}</button></>}{scheme&&<><span>›</span><span aria-current="page">{scheme.name}</span></>}</nav>
+      <nav className="swBreadcrumb" aria-label="Breadcrumb"><button disabled={busy} onClick={()=>chooseProject("")}>Projects</button>{project&&<><span>›</span><button disabled={busy} onClick={()=>chooseScheme("")}>{project.name}</button></>}{scheme&&<><span>›</span><span aria-current="page">{scheme.name}</span></>}{project&&projectTab==="team"&&<><span>›</span><span aria-current="page">Engineering team &amp; access</span></>}</nav>
       <div className="swHeading">
-        <div><div className="workspaceEyebrow">{personal?"PERSONAL WORKSPACE":scheme?"SCHEME WORKSPACE":project?"PROJECT WORKSPACE":"PROJECT PORTFOLIO"}</div>
-          <h1 className="workspaceTitle">{personal?"My workspace":scheme?.name||project?.name||"Projects"}</h1>
-          <p className="workspaceLead">{scheme?scheme.reference+(scheme.location?" · "+scheme.location:""):project?project.reference+" · "+(project.description||"Engineering schemes"):"Manage your engineering projects, schemes and drawings."}</p>
+        <div><div className="workspaceEyebrow">{personal?"PERSONAL WORKSPACE":scheme?"PROJECT FOLDER":project&&projectTab==="team"?"PROJECT ADMINISTRATION":project?"PROJECT WORKSPACE":"PROJECT PORTFOLIO"}</div>
+          <h1 className="workspaceTitle">{personal?"My workspace":project&&projectTab==="team"?"Engineering team & access":scheme?.name||project?.name||"Projects"}</h1>
+          <p className="workspaceLead">{scheme?(scheme.description||"Project folder")+(scheme.location?" · "+scheme.location:""):project?projectTab==="team"?project.name+" · "+project.reference+" · Project-wide roles, access and governance":project.reference+" · "+(project.description||"Engineering documents"):"Manage your engineering projects, folders and drawings."}</p>
         </div>
         <div className="swHeadingActions">
-          {!scheme&&project&&projectTab==="schemes"&&canEditScheme&&project.status==="active"&&<button className="swPrimary" disabled={busy} onClick={newScheme}>＋ New scheme</button>}
+          {!scheme&&project&&projectTab==="schemes"&&canEditScheme&&project.status==="active"&&<button className="swPrimary" disabled={busy} onClick={newScheme}>＋ New folder</button>}
           {!personal&&!project&&org&&admin&&<button className="swPrimary" disabled={busy} onClick={newProject}>＋ New project</button>}
           {!personal&&!org&&<button className="swPrimary" disabled={busy} onClick={()=>setForm("organisation")}>＋ New organisation</button>}
           <button disabled={busy||loading} onClick={()=>setRevision(n=>n+1)}>Refresh</button>
@@ -206,36 +209,35 @@ function Portfolio({user}){
       </div>
       {error&&<div className="workspaceNotice error" role="alert"><strong>Could not complete request</strong><p>{error}</p></div>}
       {form&&<section className="swFormPanel" aria-label="Record editor">
-        <div className="swSectionHeader"><h2>{form==="organisation"?"Create organisation":form==="project"?(editingProject?"Edit project":"Create project"):(editingScheme?"Edit scheme":"Create scheme")}</h2><button disabled={busy} onClick={cancelForm}>Cancel ×</button></div>
+        <div className="swSectionHeader"><h2>{form==="organisation"?"Create organisation":form==="project"?(editingProject?"Edit project":"Create project"):(editingScheme?"Edit folder":"Create folder")}</h2><button disabled={busy} onClick={cancelForm}>Cancel ×</button></div>
         {form==="organisation"?<form className="swForm" onSubmit={createOrg}><label>Organisation name<input required maxLength={200} value={orgName} onChange={e=>setOrgName(e.target.value)}/></label><button className="swPrimary" disabled={busy}>Create organisation</button></form>:form==="project"&&admin?<form className="swForm" onSubmit={saveProject}>
           <div className="swFormGrid"><label>Project name<input required maxLength={200} value={projectDraft.name} onChange={e=>setProjectDraft(d=>({...d,name:e.target.value}))}/></label><label>Reference<input required maxLength={100} value={projectDraft.reference} onChange={e=>setProjectDraft(d=>({...d,reference:e.target.value}))}/></label></div>
           <label>Description<textarea maxLength={4000} rows={3} value={projectDraft.description} onChange={e=>setProjectDraft(d=>({...d,description:e.target.value}))}/></label><button className="swPrimary" disabled={busy}>{editingProject?"Save changes":"Create project"}</button>
         </form>:form==="scheme"&&canEditScheme&&project?.status==="active"?<form className="swForm" onSubmit={saveScheme}>
-          <div className="swFormGrid">{[["name","Scheme name",200],["reference","Reference",100],["location","Location / ELR",200]].map(([field,label,max])=><label key={field}>{label}<input required={field!=="location"} maxLength={max} value={schemeDraft[field]} onChange={e=>setSchemeDraft(d=>({...d,[field]:e.target.value}))}/></label>)}</div>
-          <label>Description<textarea maxLength={4000} rows={3} value={schemeDraft.description} onChange={e=>setSchemeDraft(d=>({...d,description:e.target.value}))}/></label><button className="swPrimary" disabled={busy}>{editingScheme?"Save changes":"Create scheme"}</button>
+          <div className="swFormGrid">{[["name","Folder name",200],["location","Location / ELR",200]].map(([field,label,max])=><label key={field}>{label}<input required={field!=="location"} maxLength={max} value={schemeDraft[field]} onChange={e=>setSchemeDraft(d=>({...d,[field]:e.target.value}))}/></label>)}</div>
+          <label>Description<textarea maxLength={4000} rows={3} value={schemeDraft.description} onChange={e=>setSchemeDraft(d=>({...d,description:e.target.value}))}/></label><button className="swPrimary" disabled={busy}>{editingScheme?"Save changes":"Create folder"}</button>
         </form>:<p className="note">You do not have permission to edit this record.</p>}
       </section>}
-      {project&&!scheme&&<nav className="assuranceTabs" aria-label="Project sections">{[["schemes","Schemes"],["assurance","Engineering assurance"],["templates","Document templates"],["management","Engineering management"],["trackers","Trackers"],["team","Engineering team"]].map(([k,label])=><button key={k} className={projectTab===k?"active":""} onClick={()=>{setInitialRecord(null);setProjectTab(k);cancelForm();}}>{label}</button>)}</nav>}
-      {scheme&&<nav className="assuranceTabs" aria-label="Scheme sections">{[["drawings","Drawing register"],["assets","Master asset register"]].map(([k,l])=><button key={k} className={schemeTab===k?"active":""} onClick={()=>{setSchemeTab(k);setInitialDrawing(null);setInitialAssetId("");}}>{l}</button>)}</nav>}
-      {loading?<p className="swEmpty">Loading shared records…</p>:personal?<MyWorkspace db={db} user={user} projects={projects} onOpenRecord={openAssuranceRecord}/>:project&&!scheme&&projectTab==="assurance"?<AssuranceWorkspace key={project.id+":"+(initialRecord?.id||"")} db={db} project={project} initialRecord={initialRecord} onOpenAsset={openMasterAsset} canEdit={canEditScheme&&project.status==="active"}/>:project&&!scheme&&projectTab==="templates"?<DocumentTemplates key={project.id} db={db} project={project} canEdit={canEditScheme&&project.status==="active"} onOpenRecord={openAssuranceRecord}/>:project&&!scheme&&projectTab==="management"?<EngineeringManagement key={project.id} db={db} project={project} onOpenRecord={openAssuranceRecord}/>:project&&!scheme&&projectTab==="trackers"?<Trackers key={project.id} db={db} project={project} onOpenRecord={openAssuranceRecord}/>:project&&!scheme&&projectTab==="team"?<ProjectEngineeringTeam key={project.id} db={db} project={project} admin={admin}/>:scheme&&schemeTab==="assets"?<MasterAssetRegister key={scheme.id+":"+initialAssetId} db={db} project={project} scheme={scheme} initialAssetId={initialAssetId} canEdit={canEditScheme&&project.status==="active"&&scheme.status==="active"} onOpenDrawing={openLinkedDrawing} onOpenRecord={openAssuranceRecord}/>:scheme?<DrawingRegister key={scheme.id} db={db} user={user} scheme={scheme} project={project} canUpload={canEditScheme&&project.status==="active"&&scheme.status==="active"} initialDrawing={initialDrawing} onOpenAsset={openMasterAsset} onOpenRecord={openAssuranceRecord} onClose={()=>chooseScheme("")}/>:org?<>
+      {project&&projectTab!=="team"&&<nav className="assuranceTabs" aria-label="Project sections">{[["schemes","Documents"],["assets","Master assets"],["assurance","Engineering assurance"],["templates","Document templates"],["management","Engineering management"],["trackers","Trackers"]].map(([k,label])=><button key={k} className={projectTab===k?"active":""} onClick={()=>{if(folderDirty&&!window.confirm("Discard unsaved drawing call-offs?"))return;setFolderDirty(false);if(k!=="schemes"){setSchemeId("");setInitialDrawing(null);}setInitialAssetId("");setInitialRecord(null);setProjectTab(k);cancelForm();}}>{label}</button>)}</nav>}
+      {loading?<p className="swEmpty">Loading shared records…</p>:personal?<MyWorkspace db={db} user={user} projects={projects} onOpenRecord={openAssuranceRecord}/>:project&&!scheme&&projectTab==="assurance"?<AssuranceWorkspace key={project.id+":"+(initialRecord?.id||"")} db={db} project={project} initialRecord={initialRecord} onOpenAsset={openMasterAsset} canEdit={canEditScheme&&project.status==="active"}/>:project&&!scheme&&projectTab==="templates"?<DocumentTemplates key={project.id} db={db} project={project} canEdit={canEditScheme&&project.status==="active"} onOpenRecord={openAssuranceRecord}/>:project&&!scheme&&projectTab==="management"?<EngineeringManagement key={project.id} db={db} project={project} onOpenRecord={openAssuranceRecord}/>:project&&!scheme&&projectTab==="trackers"?<Trackers key={project.id} db={db} project={project} onOpenRecord={openAssuranceRecord}/>:project&&!scheme&&projectTab==="team"?<ProjectEngineeringTeam key={project.id} db={db} project={project} admin={admin}/>:project&&projectTab==="assets"?<MasterAssetRegister key={project.id+":"+initialAssetId} db={db} project={project} folders={projectSchemes} initialAssetId={initialAssetId} canEdit={canEditScheme&&project.status==="active"} onOpenDrawing={openLinkedDrawing} onOpenRecord={openAssuranceRecord}/>:scheme?<DrawingRegister key={scheme.id} db={db} user={user} scheme={scheme} project={project} canUpload={canEditScheme&&project.status==="active"&&scheme.status==="active"} initialDrawing={initialDrawing} onOpenAsset={openMasterAsset} onOpenRecord={openAssuranceRecord} onDirtyChange={setFolderDirty} onClose={()=>chooseScheme("")}/>:org?<>
         <div className="swStats">
-          <div><span>{project?"Active schemes":"Active projects"}</span><strong>{(project?projectSchemes:orgProjects).filter(x=>x.status==="active").length}</strong></div>
-          <div><span>{project?"Archived schemes":"Archived projects"}</span><strong>{(project?projectSchemes:orgProjects).filter(x=>x.status==="archived").length}</strong></div>
-          <div><span>{project?"Project access":"Accessible schemes"}</span><strong>{project?(canEditScheme?"Editor":"Viewer"):schemes.filter(s=>orgProjects.some(p=>p.id===s.project_id)).length}</strong></div>
+          <div><span>{project?"Active folders":"Active projects"}</span><strong>{(project?projectSchemes:orgProjects).filter(x=>x.status==="active").length}</strong></div>
+          <div><span>{project?"Archived folders":"Archived projects"}</span><strong>{(project?projectSchemes:orgProjects).filter(x=>x.status==="archived").length}</strong></div>
+          <div><span>{project?"Project access":"Accessible folders"}</span><strong>{project?(canEditScheme?"Editor":"Viewer"):schemes.filter(s=>orgProjects.some(p=>p.id===s.project_id)).length}</strong></div>
         </div>
-        <div className="swSectionHeader swListHeading"><h2>{project?"Schemes":"Project workspaces"}</h2><span className="note">{(project?filteredSchemes:filtered).length} shown</span></div>
-        <div className="swSearchRow"><input aria-label={project?"Search schemes":"Search projects"} placeholder={project?"Search schemes…":"Search projects…"} value={search} onChange={e=>setSearch(e.target.value)}/><label className="sharedCheck"><input type="checkbox" checked={showArchived} onChange={e=>setShowArchived(e.target.checked)}/>Show archived</label></div>
-        {!(project?filteredSchemes:filtered).length&&<div className="swEmpty">{search?"No matching records.":project?"No accessible schemes yet.":"No accessible projects yet."}</div>}
-        <div className="swCardGrid">{(project?filteredSchemes:filtered).map(item=><article className="swRecordCard" key={item.id}>
+        <div className="swSectionHeader swListHeading"><h2>{project?"Project folders":"Project workspaces"}</h2><span className="note">{(project?filteredSchemes:filtered).length} shown</span></div>
+        <div className="swSearchRow"><input aria-label={project?"Search folders":"Search projects"} placeholder={project?"Search folders…":"Search projects…"} value={search} onChange={e=>setSearch(e.target.value)}/><label className="sharedCheck"><input type="checkbox" checked={showArchived} onChange={e=>setShowArchived(e.target.checked)}/>Show archived</label></div>
+        {!(project?filteredSchemes:filtered).length&&<div className="swEmpty">{search?"No matching records.":project?"No folders yet. Create a folder to upload drawings.":"No accessible projects yet."}</div>}
+        <div className={project?"swFolderList":"swCardGrid"}>{(project?filteredSchemes:filtered).map(item=><article className={"swRecordCard"+(project?" swFolderRow":"")} key={item.id}>
           <div className="swRecordTop"><span className="swRecordIcon" aria-hidden="true">{project?"▤":"▦"}</span><span className={"swStatus "+item.status}>{item.status==="active"?"Active":"Archived"}</span></div>
           <button type="button" className="swRecordTitle" disabled={busy} onClick={()=>project?chooseScheme(item.id):chooseProject(item.id)}>{item.name}</button>
-          <span className="swReference">{item.reference}{project&&item.location?" · "+item.location:""}</span>
+          <span className="swReference">{project?(item.location||"Project folder"):item.reference}</span>
           <p>{item.description||"No description provided."}</p>
-          {!project&&<span className="note">{schemes.filter(s=>s.project_id===item.id&&s.status==="active").length} active schemes</span>}
-          <div className="swRecordActions"><button className="swOpen" disabled={busy} onClick={()=>project?chooseScheme(item.id):chooseProject(item.id)}>{project?"Open scheme":"Open project"} →</button>
-          {(project?canEditScheme&&project.status==="active":admin)&&<><button disabled={busy} onClick={()=>project?editScheme(item):editProject(item)}>Edit</button><button disabled={busy} onClick={()=>toggleStatus(project?"schemes":"projects",item)}>{item.status==="active"?"Archive":"Restore"}</button></>}</div>
+          {!project&&<span className="note">{schemes.filter(s=>s.project_id===item.id&&s.status==="active").length} active folders</span>}
+          <div className="swRecordActions"><button className="swOpen" disabled={busy} onClick={()=>project?chooseScheme(item.id):chooseProject(item.id)}>{project?"Open folder":"Open project"} →</button>
+          {!project&&<button disabled={busy} onClick={()=>openProjectTeam(item.id)}>Engineering team</button>}{(project?canEditScheme&&project.status==="active":admin)&&<><button disabled={busy} onClick={()=>project?editScheme(item):editProject(item)}>Edit</button><button disabled={busy} onClick={()=>toggleStatus(project?"schemes":"projects",item)}>{item.status==="active"?"Archive":"Restore"}</button></>}</div>
         </article>)}</div>
-      </>:<div className="swEmpty"><h2>Start with an organisation</h2><p>Create an organisation to manage engineering projects and schemes.</p></div>}
+      </>:<div className="swEmpty"><h2>Start with an organisation</h2><p>Create an organisation to manage engineering projects and documents.</p></div>}
       <footer className="swFooter">SchemeWorks · Development preview · Use approved test data only. Drawing call-offs and assurance records are working drafts; engineering verification required.</footer>
     </main>
   </div>;

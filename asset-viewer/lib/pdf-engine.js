@@ -17,6 +17,17 @@ export async function loadPdfDocument(data) {
     isEvalSupported: false,
     enableXfa: false,
   });
-  try { return await task.promise; }
-  catch (error) { await task.destroy().catch(() => {}); throw error; }
+  return openPdfSession(task);
+}
+
+// PDF.js 6 moved document destruction to PDFDocumentLoadingTask. Keep the
+// task alongside its proxy so that successful rendering and errors both
+// release the correct worker. Cleanup must not mask the original result.
+export async function openPdfSession(task) {
+  let closing;
+  const close = () => closing ??= Promise.resolve().then(() => task.destroy()).catch(error => {
+    console.warn("PDF worker cleanup failed:", error);
+  });
+  try { return { pdf: await task.promise, close }; }
+  catch (error) { await close(); throw error; }
 }

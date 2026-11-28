@@ -112,7 +112,7 @@ function nearby(a, b) {
 }
 
 export async function extractFromPdf(data, { restrictToDrawing = true, regionMode = "auto" } = {}) {
-  const pdf = await loadPdfDocument(data);
+  const {pdf,close} = await loadPdfDocument(data);
   try {
   const page = await pdf.getPage(1);
   const original = page.getViewport({ scale: 1 });
@@ -171,5 +171,5 @@ export async function extractFromPdf(data, { restrictToDrawing = true, regionMod
     hasText: items.length > 0, region: restrictToDrawing ? region.name : "Whole page",
     regionBounds: restrictToDrawing ? {left:region.left,right:region.right,top:region.top,bottom:region.bottom} : {left:0,right:1,top:0,bottom:1},
   };
-  } finally { await pdf.destroy(); }
+  } finally { await close(); }
 }
