@@ -1,11 +1,11 @@
 // Local-only engine registry. Do not add a remote adapter without a separate,
 // server-enforced organisation policy, approved processor and threat review.
-export const ENGINE_VERSION="local-evidence-1";
+export const ENGINE_VERSION="local-programme-1";
 export const LIMITS=Object.freeze({bytes:25*1024*1024,pages:100,items:100000,characters:1000000});
 export const CAPABILITIES=Object.freeze({
  pdf_evidence:Object.freeze({label:"PDF evidence extraction",mode:"browser-local",enabled:true}),
  drawing_glow:Object.freeze({label:"Drawing recognition and glow",mode:"browser-local",enabled:true}),
- programme:Object.freeze({label:"Structured programme extraction",mode:"browser-local",enabled:false}),
+ programme:Object.freeze({label:"Structured programme extraction (beta)",mode:"browser-local",enabled:true}),
  document_search:Object.freeze({label:"Private document search",mode:"unconfigured",enabled:false}),
  remote_ai:Object.freeze({label:"External AI",mode:"blocked",enabled:false})
 });
@@ -26,15 +26,17 @@ export async function extractEvidence(pdf,{signal,onProgress=()=>{}}={}){
  for(let page=1;page<=pdf.numPages;page++){
   checkAbort(signal);const proxy=await pdf.getPage(page);checkAbort(signal);
   const content=await proxy.getTextContent();checkAbort(signal);
-  const parts=[];
+  const parts=[],geometry=[];
+  const viewport=proxy.getViewport?.({scale:1});
   for(const item of content.items){
    if(typeof item.str!=="string")continue;
    items++;characters+=item.str.length+1;
    if(items>LIMITS.items||characters>LIMITS.characters)throw Error("PDF exceeds local extraction limits. Split the document into smaller files.");
    parts.push(item.str+(item.hasEOL?"\n":" "));
+   if(viewport&&Array.isArray(item.transform)&&item.transform.length===6){const [a,b,c,d,e,f]=item.transform;const [x,y]=viewport.convertToViewportPoint(e,f);const [x2,y2]=viewport.convertToViewportPoint(e+a,f+b);if(Math.abs(y2-y)<=Math.abs(x2-x)*.1&&x2>x)geometry.push({text:item.str,x,y,width:Math.abs(item.width||0),height:Math.abs(item.height||d||8)});}
   }
   const text=parts.join("").trim();
-  rows.push({page,text,status:text?"Extracted text — verify":"No text layer — OCR not available"});
+  rows.push({page,text,items:geometry,status:text?"Extracted text — verify":"No text layer — OCR not available"});
   proxy.cleanup?.();onProgress(page,pdf.numPages);
  }
  return rows;
