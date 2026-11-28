@@ -35,7 +35,7 @@ export default function SymbolFinder({targetCanvas,region,onClose,onMatches}){
   const [catalogueNote,setCatalogueNote]=useState("");
   const importRef=useRef(null);
 
-  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;cancel.current?.abort();doc.current?.destroy().catch(()=>{});doc.current=null;};},[]);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;cancel.current?.abort();doc.current?.close();doc.current=null;};},[]);
   useEffect(()=>{const handler=e=>{if(e.key==="Escape"&&!busy){e.stopPropagation();onClose();}};window.addEventListener("keydown",handler);return()=>window.removeEventListener("keydown",handler);},[busy,onClose]);
   function copySource(){
     if(!targetCanvas||busy)return;
@@ -61,20 +61,20 @@ export default function SymbolFinder({targetCanvas,region,onClose,onMatches}){
     setBusy(true);setError("");
     try{
       const loaded=await loadPdfDocument(await file.arrayBuffer());
-      if(!mounted.current){await loaded.destroy();return;}
+      if(!mounted.current){await loaded.close();return;}
       const previous=doc.current;doc.current=loaded;
-      await previous?.destroy();
-      setSourceName(file.name);setPageCount(loaded.numPages);
-      await renderPage(loaded,Math.min(15,loaded.numPages));
+      await previous?.close();
+      setSourceName(file.name);setPageCount(loaded.pdf.numPages);
+      await renderPage(loaded.pdf,Math.min(15,loaded.pdf.numPages));
       setZoom(180);
     }catch(err){setError("Could not open reference PDF: "+err.message);}
     finally{if(mounted.current)setBusy(false);}
   }
   async function changePage(n){
     if(!doc.current||busy)return;
-    const next=Math.max(1,Math.min(doc.current.numPages,n));
+    const next=Math.max(1,Math.min(doc.current.pdf.numPages,n));
     setBusy(true);setError("");
-    try{await renderPage(doc.current,next);}catch(err){setError(err.message);}
+    try{await renderPage(doc.current.pdf,next);}catch(err){setError(err.message);}
     finally{if(mounted.current)setBusy(false);}
   }
   function point(e){
