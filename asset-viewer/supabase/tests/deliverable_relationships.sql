@@ -5,7 +5,8 @@ select set_config('sw_test.viewer',gen_random_uuid()::text,true);
 select set_config('sw_test.outsider',gen_random_uuid()::text,true);
 insert into auth.users(id,email,email_confirmed_at,aud,role) select x::uuid,'sw-delivery-'||x||'@example.invalid',now(),'authenticated','authenticated' from unnest(array[current_setting('sw_test.admin'),current_setting('sw_test.editor'),current_setting('sw_test.viewer'),current_setting('sw_test.outsider')]) x;
 select set_config('request.jwt.claim.sub',current_setting('sw_test.admin'),true);
-set local role authenticated;
+-- Synthetic metadata-only drawing fixtures are seeded by the test runner;
+-- relationship operations below run as the authenticated role.
 do $test$
 declare a uuid:=current_setting('sw_test.admin')::uuid; e uuid:=current_setting('sw_test.editor')::uuid; v uuid:=current_setting('sw_test.viewer')::uuid; o uuid:=current_setting('sw_test.outsider')::uuid; oid uuid; pid uuid; other uuid; sid uuid; other_sid uuid; did uuid; dr uuid; pending uuid; other_dr uuid; issue uuid; other_issue uuid; appt uuid; lid uuid; dlid uuid; dver integer; tver integer;
 begin
@@ -25,6 +26,7 @@ begin
  insert into public.assurance_records(project_id,kind,reference,title,status) values(pid,'tq','T1','Issue','open') returning id,version into issue,tver;
  insert into public.assurance_records(project_id,kind,reference,title) values(other,'tq','T2','Other') returning id into other_issue;
  insert into public.assurance_records(project_id,kind,reference,title) values(pid,'appointment','A1','Restricted appointment') returning id into appt;
+ execute 'set local role authenticated';
  perform set_config('request.jwt.claim.sub',e::text,true);
  lid:=public.add_deliverable_relationship(pid,did,dver,null,issue,'issue','Test');
  dlid:=public.add_deliverable_relationship(pid,did,dver,dr,null,'design','Test drawing');
