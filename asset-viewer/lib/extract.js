@@ -1,3 +1,4 @@
+import {boundsRegion} from "./asset-geometry.js";
 import { loadPdfDocument } from "./pdf-engine.js";
 // Extract candidate assets from the first page of a vector PDF.
 // A searchable text layer can be invisible or have a different colour from the
@@ -163,7 +164,7 @@ export async function extractFromPdf(data, { restrictToDrawing = true, regionMod
     const previous = assets.get(match.label);
     // Prefer a diagram occurrence over a repeated label in a notes table.
     if (!previous || rank > previous.rank) {
-      assets.set(match.label, { label: match.label, type: match.type, status, x, y, rank });
+      assets.set(match.label, { label: match.label, type: match.type, status, x, y, labelRegion:boundsRegion(bounds,canvas.width,canvas.height), rank });
     }
   }
   return {

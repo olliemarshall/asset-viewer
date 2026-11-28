@@ -3,6 +3,7 @@ import Link from "next/link";
 import SymbolFinder from "./SymbolFinder";
 import CalloffMasterLink from "./CalloffMasterLink";
 import AssetHighlight,{validRegion,centeredRegion} from "./AssetHighlight";
+import {validStencil,overlayGeometry} from "../lib/asset-geometry";
 import { useEffect, useRef, useState } from "react";
 import { extractFromPdf, STATUS_COLOURS, STATUS_ORDER } from "../lib/extract";
 
@@ -40,6 +41,8 @@ function cleanPatch(p) {
   if (p.dismissed === true) out.dismissed = true;
   if (validRegion(p.highlight)) out.highlight = {left:p.highlight.left,top:p.highlight.top,right:p.highlight.right,bottom:p.highlight.bottom};
   if(p.highlight===null)out.highlight=null;
+  if(validRegion(p.highlight)&&validStencil(p.stencil))out.stencil={width:p.stencil.width,height:p.stencil.height,bits:p.stencil.bits};
+  if(p.stencil===null)out.stencil=null;
   if (p.source === "symbol") out.source = "symbol";
   if (typeof p.symbolRef === "string") out.symbolRef = p.symbolRef;
   if (Number.isFinite(p.similarity) && p.similarity >= 0 && p.similarity <= 1) out.similarity = p.similarity;
@@ -106,6 +109,7 @@ export default function AssetViewer({ context = null, initialPdf = null, onScrat
   const [highlightStart,setHighlightStart]=useState(null);
   const [highlightPreview,setHighlightPreview]=useState(null);
   const [renderedCanvas,setRenderedCanvas]=useState(null);
+  const [labelGeometry,setLabelGeometry]=useState(()=>new Map());
   const [settingsOpen,setSettingsOpen]=useState(false);
   const [assetSearch,setAssetSearch]=useState("");
   const canEdit=!context?.shared||!!sharedStore?.canEdit;
@@ -216,6 +220,7 @@ export default function AssetViewer({ context = null, initialPdf = null, onScrat
         candidates=[...combined.values()];
       }
       host.current.replaceChildren(res.canvas);setRenderedCanvas(res.canvas);
+      setLabelGeometry(new Map(res.assets.filter(a=>validRegion(a.labelRegion)).map(a=>[autoId(a.label),{x:a.x,y:a.y,region:a.labelRegion}])));
       lastBuffer.current = { buffer, name };
       setExtracted(candidates); setRegion(res.region);setRegionBounds(res.regionBounds); setFileName(name); setHash(digest); setRecords(saved);
       if(!reextracting&&sharedStore?.initialCalloffId)setSelected(sharedStore.initialCalloffId);
@@ -241,13 +246,15 @@ export default function AssetViewer({ context = null, initialPdf = null, onScrat
   ];
   const sel = assets.find(a => a.id === selected);
   const visible = assets.filter(a => !hidden.includes(a.status) && discFilter.includes(a.discipline));
+  const getGeometry=a=>overlayGeometry(a,labelGeometry);
   const counts = Object.fromEntries(STATUS_ORDER.map(s => [s, assets.filter(a => a.status === s).length]));
   const dismissedCount = Object.values(records.overrides).filter(a => a.dismissed).length;
 
   function update(id, patch) {
     if(!canEdit||saving)return;
     // Moving a call-off does not move the underlying PDF ink. Rebind its shape.
-    if(validPoint(patch)&&!Object.hasOwn(patch,"highlight"))patch={...patch,highlight:null};
+    if(validPoint(patch)&&!Object.hasOwn(patch,"highlight"))patch={...patch,highlight:null,stencil:null};
+    if(Object.hasOwn(patch,"highlight")&&!Object.hasOwn(patch,"stencil"))patch={...patch,stencil:null};
     const bucket = id.startsWith("manual:") ? "manual" : "overrides";
     setRecords(r => ({ ...r, [bucket]: { ...r[bucket], [id]: { ...r[bucket][id], ...patch } } }));
   }
@@ -263,11 +270,12 @@ export default function AssetViewer({ context = null, initialPdf = null, onScrat
     if (!rect || !rect.width || !rect.height) return;
     const point = { x:(e.clientX-rect.left)/rect.width, y:(e.clientY-rect.top)/rect.height };
     if (!validPoint(point)) return;
-    if (mode === "highlight" && sel) {
+    if ((mode === "highlight" && sel)||mode==="addRegion") {
       if(!highlightStart){setHighlightStart(point);return;}
       const b={left:Math.min(point.x,highlightStart.x),top:Math.min(point.y,highlightStart.y),right:Math.max(point.x,highlightStart.x),bottom:Math.max(point.y,highlightStart.y)};
       if(!validRegion(b))return;
-      update(sel.id,{x:(b.left+b.right)/2,y:(b.top+b.bottom)/2,highlight:b});setHighlightStart(null);setHighlightPreview(null);setMode("select");setDisplayMode("glow");return;
+      const x=(b.left+b.right)/2,y=(b.top+b.bottom)/2;
+      if(mode==="addRegion"){const id="manual:"+crypto.randomUUID();setRecords(r=>({...r,manual:{...r.manual,[id]:{id,manual:true,x,y,highlight:b,label:"Untitled call-off",type:"unclassified",discipline:"Unassigned",status:"REVIEW"}}}));reveal({status:"REVIEW",discipline:"Unassigned"});selectAsset(id);}else update(sel.id,{x,y,highlight:b});setHighlightStart(null);setHighlightPreview(null);setMode("select");setDisplayMode("glow");return;
     }
     if (mode === "add") {
       const id = "manual:" + crypto.randomUUID();
@@ -277,7 +285,7 @@ export default function AssetViewer({ context = null, initialPdf = null, onScrat
     }
   }
   function previewHighlight(e){
-    if(mode!=="highlight"||!highlightStart)return;
+    if(!["highlight","addRegion"].includes(mode)||!highlightStart)return;
     const r=host.current?.getBoundingClientRect();if(!r?.width||!r.height)return;
     const x=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y=Math.max(0,Math.min(1,(e.clientY-r.top)/r.height));
     setHighlightPreview({left:Math.min(x,highlightStart.x),top:Math.min(y,highlightStart.y),right:Math.max(x,highlightStart.x),bottom:Math.max(y,highlightStart.y)});
@@ -383,7 +391,7 @@ export default function AssetViewer({ context = null, initialPdf = null, onScrat
     const matches=result.matches.map(m=>({...m,id:"suggestion:"+crypto.randomUUID(),type:m.type||result.type,symbolRef:m.ref||result.ref}));
     setSymbolMatches(matches);
     setSymbolNotice(matches.length
-      ? matches.length+" graphical candidates"+(result.truncated?"  (one or more searches capped; results incomplete)":"")+". Click a dashed circle to add it for review."
+      ? matches.length+" graphical candidates"+(result.truncated?"  (one or more searches capped; results incomplete)":"")+". Click a highlighted suggestion to add it for review."
       : "No graphical candidates at these settings. Try a tighter crop or a different size range.");
     setSymbolOpen(false);
     setMode("select");
@@ -394,7 +402,7 @@ export default function AssetViewer({ context = null, initialPdf = null, onScrat
     for(const m of matches){
       const id="manual:"+crypto.randomUUID();
       additions[id]={id,manual:true,source:"symbol",label:"Unlabelled "+typeLabel(m.type),type:safeType(m.type),
-        discipline:"Signalling",status:"REVIEW",x:m.x,y:m.y,symbolRef:m.symbolRef,similarity:m.score,highlight:centeredRegion(m.x,m.y,m.width,m.height)};
+        discipline:"Signalling",status:"REVIEW",x:m.x,y:m.y,symbolRef:m.symbolRef,similarity:m.score,highlight:centeredRegion(m.x,m.y,m.width,m.height),stencil:validStencil(m.stencil)?m.stencil:null};
     }
     setRecords(r=>({...r,manual:{...r.manual,...additions}}));
     const accepted=new Set(matches.map(m=>m.id));
@@ -476,7 +484,7 @@ export default function AssetViewer({ context = null, initialPdf = null, onScrat
         {fileName && canEdit && <>
           <button onClick={reextract} disabled={busy||saving}>Re-extract</button>
           <button disabled={busy||saving} onClick={()=>{setMode("select");setSymbolOpen(true);}}>Drawing intelligence (beta)</button>
-          <button className={mode === "add" ? "calloffActive" : ""} aria-pressed={mode === "add"} disabled={busy||saving} onClick={() => {setDisplayMode("circles");setHighlightStart(null);setHighlightPreview(null);setMode(m => m === "add" ? "select" : "add");}}>＋ Add call-off</button>
+          <button className={["add","addRegion"].includes(mode)?"calloffActive":""} aria-pressed={["add","addRegion"].includes(mode)} disabled={busy||saving} onClick={() => {setHighlightStart(null);setHighlightPreview(null);setMode(m => ["add","addRegion"].includes(m)?"select":displayMode==="glow"?"addRegion":"add");}}>＋ Add call-off</button>
           {mode !== "select" && <button onClick={() => {setMode("select");setHighlightStart(null);setHighlightPreview(null);}}>Cancel (Esc)</button>}
         </>}
         <span style={{flex:1}} />
@@ -495,18 +503,18 @@ export default function AssetViewer({ context = null, initialPdf = null, onScrat
         {!fileName && !busy && <p className="note">{context?.shared ? "Opening stored PDF… If loading fails, close the viewer and reopen the drawing." : "Open a PDF drawing you are permitted to use. You can add call-offs even when no automatic assets are detected."}</p>}
         {busy && <p className="note">Reading plan…</p>}
         {mode === "add" && <div className="calloffHint" role="status">Click the drawing to place a new call-off circle.</div>}
-        {mode==="highlight"&&<div className="calloffHint" role="status">{highlightStart?"Click the opposite corner of the equipment.":"Click the first corner of a tight rectangle around the equipment."}</div>}
+        {["highlight","addRegion"].includes(mode)&&<div className="calloffHint" role="status">{highlightStart?"Click the opposite corner of the equipment.":"Click the first corner of a tight rectangle around the equipment."}</div>}
         <div className={"stage" + (mode !== "select" ? " placing" : "")} style={{width:`${zoom}%`}} onClick={planClick} onPointerMove={previewHighlight}>
           <div ref={host} />
-          {highlightPreview&&mode==="highlight"&&<div className="assetRegionPreview" style={{left:highlightPreview.left*100+"%",top:highlightPreview.top*100+"%",width:(highlightPreview.right-highlightPreview.left)*100+"%",height:(highlightPreview.bottom-highlightPreview.top)*100+"%"}}/>}
-          {displayMode==="glow"&&mode==="select"&&visible.filter(a=>validRegion(a.highlight)).map(a=><AssetHighlight key={a.id} canvas={renderedCanvas} region={a.highlight} label={a.label||"Untitled call-off"} selected={a.id===selected} disabled={busy||saving} onSelect={()=>selectAsset(a.id)}/>)}
-          {displayMode!=="original"&&visible.filter(a=>displayMode==="circles"||!validRegion(a.highlight)).map(a => {
+          {highlightPreview&&["highlight","addRegion"].includes(mode)&&<div className="assetRegionPreview" style={{left:highlightPreview.left*100+"%",top:highlightPreview.top*100+"%",width:(highlightPreview.right-highlightPreview.left)*100+"%",height:(highlightPreview.bottom-highlightPreview.top)*100+"%"}}/>}
+          {displayMode==="glow"&&mode==="select"&&visible.map(a=>{const g=getGeometry(a);return g?<AssetHighlight key={a.id} canvas={renderedCanvas} region={g.region} stencil={g.stencil} kind={g.kind} label={a.label||"Untitled call-off"} selected={a.id===selected} disabled={busy||saving} onSelect={()=>selectAsset(a.id)}/>:null;})}
+          {displayMode!=="original"&&visible.filter(a=>displayMode==="circles"||!getGeometry(a)).map(a => {
             const moving = dragPreview?.id === a.id;
             const point = moving ? dragPreview : a;
             return (
               <button key={a.id} type="button" title={`${a.label || "Untitled call-off"} · ${STATUS_COLOURS[safeStatus(a.status)].label} ${canEdit?" · Drag to move":""}`}
                 aria-label={`Select or move ${a.label || "Untitled call-off"}`}
-                className={"marker" + (a.id === selected ? " sel" : "") + (moving ? " dragging" : "")}
+                className={"marker" + (displayMode==="glow"?" unlocatedMarker":"") + (a.id === selected ? " sel" : "") + (moving ? " dragging" : "")}
                 style={{left:`${point.x*100}%`,top:`${point.y*100}%`,borderColor:colour(safeStatus(a.status)),pointerEvents:mode !== "select" ? "none" : undefined}}
                 onPointerDown={e => startDrag(e, a)}
                 onPointerMove={moveDrag} onPointerUp={endDrag}
@@ -516,7 +524,8 @@ export default function AssetViewer({ context = null, initialPdf = null, onScrat
                 disabled={busy || saving || mode !== "select"} />
             );
           })}
-          {displayMode!=="original"&&mode==="select"&&symbolMatches.map(m=><button type="button" key={m.id} className="marker symbolCandidate" title={`${typeLabel(m.type)} • shape score ${Math.round(m.score*100)}% • click to add for review`}
+          {displayMode==="glow"&&mode==="select"&&symbolMatches.map(m=>{const b=centeredRegion(m.x,m.y,m.width,m.height);return b?<AssetHighlight key={m.id} canvas={renderedCanvas} region={b} stencil={m.stencil} candidate kind="symbol" label={typeLabel(m.type)+" · shape score "+Math.round(m.score*100)+"%"} disabled={busy||saving||!canEdit} onSelect={()=>acceptSymbols([m])}/>:null;})}
+          {displayMode==="circles"&&mode==="select"&&symbolMatches.map(m=><button type="button" key={m.id} className="marker symbolCandidate" title={`${typeLabel(m.type)} • shape score ${Math.round(m.score*100)}% • click to add for review`}
             aria-label={`Add suggested ${typeLabel(m.type)} for review`} style={{left:m.x*100+"%",top:m.y*100+"%"}}
             onClick={e=>{e.stopPropagation();acceptSymbols([m]);}}/>)}
         </div>
@@ -529,7 +538,7 @@ export default function AssetViewer({ context = null, initialPdf = null, onScrat
         {sharedStore?.initialCalloffId&&fileName&&!busy&&!assets.some(a=>a.id===sharedStore.initialCalloffId)&&<p className="note">The linked call-off is missing from this saved drawing draft. Inspect the master asset association.</p>}
         {sharedStore&&!savedVersion&&<p className="note">Automatic candidates are not saved until an editor saves the call-off draft.</p>}
         {symbolNotice&&<SidebarSection title={`Graphical review${symbolMatches.length?" ("+symbolMatches.length+")":""}`} open={sections.suggestions} onToggle={()=>toggleSection("suggestions")}><div className="symbolNotice"><p>{symbolNotice}</p>
-          {!!symbolMatches.length&&<><p className="note">Dashed circles are temporary suggestions. Check for duplicates or non-equipment graphics.</p><div className="chips"><button onClick={()=>{if(window.confirm("Add all "+symbolMatches.length+" suggestions as unverified call-offs? Check them for duplicates and false matches."))acceptSymbols(symbolMatches);}}>Add all for review</button><button onClick={()=>{setSymbolMatches([]);setSymbolNotice("");}}>Clear suggestions</button></div></>}
+          {!!symbolMatches.length&&<><p className="note">Amber highlights are temporary symbol suggestions (circles in marker mode). Check for duplicates or non-equipment graphics.</p><div className="chips"><button onClick={()=>{if(window.confirm("Add all "+symbolMatches.length+" suggestions as unverified call-offs? Check them for duplicates and false matches."))acceptSymbols(symbolMatches);}}>Add all for review</button><button onClick={()=>{setSymbolMatches([]);setSymbolNotice("");}}>Clear suggestions</button></div></>}
           {!symbolMatches.length&&<button onClick={()=>setSymbolNotice("")}>Dismiss</button>}
         </div></SidebarSection>}
         {region && <p className="note">{region} · {assets.filter(a => a.manual).length} manual · {assets.filter(a => !a.manual).length} extracted. Verify all candidate labels and statuses.</p>}
@@ -559,7 +568,7 @@ export default function AssetViewer({ context = null, initialPdf = null, onScrat
             <label className="field">Asset type<select disabled={!canEdit} value={sel.type} onChange={e => update(sel.id,{type:e.target.value})}>{[...new Set(["unclassified", ...TYPES[sel.discipline], sel.type])].map(t => <option key={t} value={t}>{typeLabel(t)}</option>)}</select></label>
             <label className="field">Asset status<select disabled={!canEdit} value={safeStatus(sel.status)} onChange={e => { const status=e.target.value; update(sel.id,{status}); setHidden(h => h.filter(s => s !== status)); }}>{STATUS_ORDER.map(s => <option key={s} value={s}>{STATUS_COLOURS[s].label}</option>)}</select></label>
             </SidebarSection>
-            <p className="note">Blue glow is a graphical selection aid, not engineering or asset status.</p><p className="note">{validRegion(sel.highlight)?"Graphical region attached. Check that it contains only the intended asset.":"No graphical region attached; shown as a circle."}</p>
+            <p className="note">Blue glow highlights source ink; amber indicates unaccepted symbol suggestions. Neither colour represents engineering status.</p><p className="note">{validRegion(sel.highlight)?"Graphical region attached. Check that it contains only the intended asset.":getGeometry(sel)?.kind==="label"?"Only the reference text has been located. Define a tight region around the actual equipment to highlight it.":"Equipment geometry unavailable; small locator shown."}</p>
             {canEdit&&<div className="chips"><button type="button" onClick={()=>{setDisplayMode("glow");setHighlightStart(null);setHighlightPreview(null);setMode("highlight");}}> {validRegion(sel.highlight)?"Redefine highlight":"Define asset highlight"}</button>{validRegion(sel.highlight)&&<button type="button" onClick={()=>update(sel.id,{highlight:null})}>Clear highlight</button>}</div>}
             {canEdit&&<p className="note calloffDragHelp">Switch to circles to reposition markers. Moving a marker clears its graphical region.</p>}
             <div className="chips"><button type="button" disabled={!canEdit} onClick={removeSelected}>{sel.manual ? "Delete call-off" : "Dismiss candidate"}</button></div>
@@ -577,7 +586,7 @@ export default function AssetViewer({ context = null, initialPdf = null, onScrat
           {sharedStore&&<CalloffMasterLink key={sel.id} store={{...sharedStore,onOpenAsset:sharedStore.onOpenAsset?asset=>{if(!saving&&(!hasScratchChanges||window.confirm("Discard unsaved drawing call-off changes and open the master asset?")))sharedStore.onOpenAsset(asset);}:undefined,onOpenRecord:sharedStore.onOpenRecord?record=>{if(!saving&&(!hasScratchChanges||window.confirm("Discard unsaved drawing call-off changes and open the engineering record?")))sharedStore.onOpenRecord(record);}:undefined}} calloff={sel} version={savedVersion} dirty={hasScratchChanges} disabled={busy||saving}/>}
             </div>
           </SidebarSection>
-        ) : fileName && <p className="note">{canEdit?"Select a circle or choose Add call-off to place one.":"Select a circle to inspect its details."}</p>}
+        ) : fileName && <p className="note">{canEdit?"Select a highlighted asset or choose Add call-off to outline one.":"Select an asset highlight or locator to inspect its details."}</p>}
         {fileName && !context?.shared && <div className="chips" style={{marginTop:"auto"}}><button disabled={busy} onClick={exportJson}>Export JSON</button><label><button disabled={busy} onClick={e => e.currentTarget.nextSibling.click()}>Import JSON</button><input type="file" accept="application/json" onChange={importJson} hidden disabled={busy} /></label></div>}
       </aside>
       {symbolOpen&&<SymbolFinder targetCanvas={host.current?.querySelector("canvas")} region={regionBounds||undefined} onClose={()=>setSymbolOpen(false)} onMatches={receiveSymbols}/>}

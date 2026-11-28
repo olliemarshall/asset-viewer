@@ -1,0 +1,6 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {boundsRegion,centeredRegion,validRegion,makeStencil,validStencil,stencilAllows,overlayGeometry} from "../lib/asset-geometry.js";
+test("normalised geometry clamps page edges",()=>{assert.deepEqual(boundsRegion({x0:-1,y0:20,x1:40,y1:110},100,100),{left:0,top:.2,right:.4,bottom:1});assert.equal(boundsRegion({x0:0,y0:0,x1:0,y1:10},100,100),null);assert.ok(validRegion(centeredRegion(.01,.01,.1,.1)));});
+test("stencil is bounded and does not include unrelated distant ink",()=>{const m=new Uint8Array(10000);m[50*100+50]=1;const s=makeStencil(m,100,100);assert.ok(validStencil(s));assert.equal(s.bits.length,1024);assert.equal(stencilAllows(s,50,50,100,100),true);assert.equal(stencilAllows(s,0,0,100,100),false);assert.equal(validStencil({...s,bits:"1"}),false);});
+test("explicit symbol region wins; label hints never follow relocated or manual assets",()=>{const region={left:.1,top:.1,right:.2,bottom:.2};const asset={id:"auto:X",x:.15,y:.15};const labels=new Map([[asset.id,{x:.15,y:.15,region}]]);assert.equal(overlayGeometry(asset,labels).kind,"label");assert.equal(overlayGeometry({...asset,x:.5},labels),null);assert.equal(overlayGeometry({...asset,manual:true},labels),null);assert.equal(overlayGeometry({...asset,highlight:region,source:"symbol"},labels).kind,"symbol");});
