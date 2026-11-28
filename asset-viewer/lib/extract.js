@@ -1,5 +1,6 @@
 import {boundsRegion} from "./asset-geometry.js";
 import { loadPdfDocument } from "./pdf-engine.js";
+import {collectVectorBoxes} from "./vector-paths.js";
 // Extract candidate assets from the first page of a vector PDF.
 // A searchable text layer can be invisible or have a different colour from the
 // CAD geometry, so use rendered pixels for suggested status, not text colour.
@@ -128,6 +129,9 @@ export async function extractFromPdf(data, { restrictToDrawing = true, regionMod
   if (!ctx) throw new Error("The drawing is too large for this browser to render.");
   await page.render({ canvasContext: ctx, viewport }).promise;
 
+  // Advisory path index only. A failure must not block text extraction or drawing viewing.
+  let vector={boxes:[],reason:"Vector path index unavailable"};
+  try{const {OPS}=await import("pdfjs-dist/build/pdf.mjs");vector=collectVectorBoxes(await page.getOperatorList(),OPS,viewport.transform,canvas.width,canvas.height);}catch(e){vector={boxes:[],reason:"Vector path index unavailable"};}
   const text = await page.getTextContent();
   const items = text.items.filter(item => typeof item.str === "string" && item.str.trim() && item.transform)
     .map(item => ({ str: item.str, bounds: itemBounds(item, viewport), hasEOL: item.hasEOL }));
@@ -168,7 +172,7 @@ export async function extractFromPdf(data, { restrictToDrawing = true, regionMod
     }
   }
   return {
-    canvas, assets: [...assets.values()].map(({ rank, ...asset }) => asset),
+    canvas, vector, assets: [...assets.values()].map(({ rank, ...asset }) => asset),
     hasText: items.length > 0, region: restrictToDrawing ? region.name : "Whole page",
     regionBounds: restrictToDrawing ? {left:region.left,right:region.right,top:region.top,bottom:region.bottom} : {left:0,right:1,top:0,bottom:1},
   };

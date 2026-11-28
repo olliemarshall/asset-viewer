@@ -1,4 +1,5 @@
 import {makeStencil} from "./asset-geometry.js";
+import {vectorAnchorTiles,inVectorTiles} from "./vector-paths.js";
 // Experimental, colour-independent image template matcher. No external
 // services, uploaded PDFs, or bundled reference-standard symbol images.
 const INK = 195;
@@ -65,7 +66,7 @@ function variant(t,longSide) {
   }
   if(on.length<7||off.length<5)return null;
   const anchor=on.reduce((best,p)=>Math.hypot(p[0]-w/2,p[1]-h/2)<Math.hypot(best[0]-w/2,best[1]-h/2)?p:best,on[0]);
-  return {w,h,anchor,on:sample(on,64),off:sample(off,40),stencil:makeStencil(mask,w,h)};
+  return {w,h,anchor,on:sample(on,64),off:sample(off,40),mask,stencil:makeStencil(mask,w,h)};
 }
 
 function dilate(mask,w,h){
@@ -79,7 +80,7 @@ function dilate(mask,w,h){
 
 // Return hypotheses only. Score is a heuristic shape-similarity score,
 // not a calibrated probability or verification of engineering equipment.
-export async function findSymbolMatches(target,template,{minSize=12,maxSize=36,region={left:0,top:0,right:1,bottom:1},threshold=0.87,onProgress=()=>{},signal}={}){
+export async function findSymbolMatches(target,template,{minSize=12,maxSize=36,region={left:0,top:0,right:1,bottom:1},threshold=0.87,onProgress=()=>{},signal,vectorBoxes}={}){
   if(!Number.isFinite(minSize)||!Number.isFinite(maxSize)||minSize<8||maxSize>100||minSize>maxSize)throw new Error("Choose a symbol size between 8 and 100 canvas pixels.");
   const w=target.width,h=target.height;
   if(w*h>16000000)throw new Error("Drawing is too large for this experimental search.");
@@ -87,15 +88,20 @@ export async function findSymbolMatches(target,template,{minSize=12,maxSize=36,r
   const mask=binary(target),near=dilate(mask,w,h);
   const x0=Math.max(0,Math.floor(w*region.left)),x1=Math.min(w,Math.ceil(w*region.right));
   const y0=Math.max(0,Math.floor(h*region.top)),y1=Math.min(h,Math.ceil(h*region.bottom));
+  if(signal?.aborted)throw new Error("Search cancelled.");
+  let index=vectorAnchorTiles(vectorBoxes,w,h,maxSize);
   const anchors=[];
-  for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++)if(mask[y*w+x])anchors.push(y*w+x);
+  let allInk=0;
+  for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++)if(mask[y*w+x]){allInk++;if(inVectorTiles(index,x,y))anchors.push(y*w+x);}
+  // Fall back if no ink intersects usable vector seeds, or the mask would not reduce work.
+  if(index&&(!anchors.length||anchors.length===allInk)){index=null;anchors.length=0;for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++)if(mask[y*w+x])anchors.push(y*w+x);}
   if(anchors.length>1000000)throw new Error("This drawing area has too much ink for the experimental matcher. Use a smaller extraction area.");
   const sizes=[minSize,Math.round(minSize+(maxSize-minSize)/3),Math.round(minSize+2*(maxSize-minSize)/3),maxSize];
   const variants=[], seen=new Set();
   for(let flip of [false,true])for(let turn=0;turn<4;turn++)for(let size of new Set(sizes)){
     const v=variant(orientation(reference,turn,flip),size);
     if(!v)continue;
-    const signature=JSON.stringify(v);
+    const signature=v.w+":"+v.h+":"+Array.from(v.mask).join("");
     if(!seen.has(signature)){seen.add(signature);variants.push(v);}
   }
   if(!variants.length)throw new Error("Symbol is too simple or too small to match reliably. Try a tighter crop or a larger target size.");
@@ -122,7 +128,7 @@ export async function findSymbolMatches(target,template,{minSize=12,maxSize=36,r
       if(score<threshold||clear/off.length<0.70)continue;
       const cx=x+v.w/2,cy=y+v.h/2;
       const key=Math.floor(cx/cellSize)+":"+Math.floor(cy/cellSize);
-      const match={x:cx/w,y:cy/h,width:v.w/w,height:v.h/h,score,stencil:v.stencil};
+      const match={x:cx/w,y:cy/h,width:v.w/w,height:v.h/h,score,stencil:v.stencil,originX:x,originY:y,variant:v};
       if(!cells.has(key)||score>cells.get(key).score)cells.set(key,match);
     }
     done++;
@@ -134,5 +140,12 @@ export async function findSymbolMatches(target,template,{minSize=12,maxSize=36,r
     matches.push(m);
     if(matches.length===150)break;
   }
-  return {matches,truncated:matches.length===150};
+  // Use the observed target ink close to the oriented template, rather than
+  // painting every template cell regardless of whether the stroke exists.
+  const refined=matches.map(({originX,originY,variant:v,stencil,...m})=>{
+    const allowed=dilate(v.mask,v.w,v.h),observed=new Uint8Array(v.w*v.h);
+    for(let yy=0;yy<v.h;yy++)for(let xx=0;xx<v.w;xx++)if(allowed[yy*v.w+xx]&&mask[(originY+yy)*w+originX+xx])observed[yy*v.w+xx]=1;
+    return {...m,stencil:observed.includes(1)?makeStencil(observed,v.w,v.h):stencil};
+  });
+  return {matches:refined,truncated:matches.length===150,method:index?"vector-assisted":"raster",anchors:anchors.length,allInk};
 }

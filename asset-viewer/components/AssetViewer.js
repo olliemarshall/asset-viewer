@@ -128,6 +128,7 @@ export default function AssetViewer({ context = null, initialPdf = null, onScrat
   const [regionMode, setRegionMode] = useState("auto");
   const [region, setRegion] = useState("");
   const [regionBounds,setRegionBounds]=useState(null);
+  const [vectorIndex,setVectorIndex]=useState(null);
   const [symbolOpen,setSymbolOpen]=useState(false);
   const [symbolMatches,setSymbolMatches]=useState([]);
   const [symbolNotice,setSymbolNotice]=useState("");
@@ -225,10 +226,10 @@ export default function AssetViewer({ context = null, initialPdf = null, onScrat
       host.current.replaceChildren(res.canvas);setRenderedCanvas(res.canvas);
       setLabelGeometry(new Map(res.assets.filter(a=>validRegion(a.labelRegion)).map(a=>[autoId(a.label),{x:a.x,y:a.y,region:a.labelRegion}])));
       lastBuffer.current = { buffer, name };
-      setExtracted(candidates); setRegion(res.region);setRegionBounds(res.regionBounds); setFileName(name); setHash(digest); setRecords(saved);
+      setExtracted(candidates); setRegion(res.region);setRegionBounds(res.regionBounds);setVectorIndex(res.vector||null); setFileName(name); setHash(digest); setRecords(saved);
       if(!reextracting&&sharedStore?.initialCalloffId)setSelected(sharedStore.initialCalloffId);
       setHidden([]); setDiscFilter(DISCIPLINES);
-      if (!res.hasText) setError("This PDF has no searchable text. You can still add call-off circles manually.");
+      if (!res.hasText) setError("This PDF has no searchable text. Use graphical symbol search or add call-offs manually.");
       else if (!res.assets.length) setError("No automatic candidates found. Use Add call-off to mark assets manually.");
     } catch (e) { setError("Could not read that PDF: " + e.message); }
     finally { activeLoad.current = false; setBusy(false); }
@@ -393,9 +394,11 @@ export default function AssetViewer({ context = null, initialPdf = null, onScrat
     openSection("suggestions");
     const matches=result.matches.map(m=>({...m,id:"suggestion:"+crypto.randomUUID(),type:m.type||result.type,symbolRef:m.ref||result.ref}));
     setSymbolMatches(matches);
-    setSymbolNotice(matches.length
-      ? matches.length+" graphical candidates"+(result.truncated?"  (one or more searches capped; results incomplete)":"")+". Click a highlighted suggestion to add it for review."
-      : "No graphical candidates at these settings. Try a tighter crop or a different size range.");
+    const assisted=result.method==="vector-assisted"||result.method==="mixed";
+    const method=assisted?"Vector-assisted search checked "+result.anchors.toLocaleString()+" of "+result.allInk.toLocaleString()+" ink anchors (summed over templates). Unindexed symbols may be missed; use full raster search to check. ":"Full raster search. ";
+    setSymbolNotice(method+(matches.length
+      ? matches.length+" graphical candidates"+(result.truncated?" (one or more searches capped; results incomplete)":"")+". Click a highlighted suggestion to add it for review."
+      : "No graphical candidates at these settings. Try a tighter crop, a different size range or full raster search."));
     setSymbolOpen(false);
     setMode("select");
   }
@@ -594,7 +597,7 @@ export default function AssetViewer({ context = null, initialPdf = null, onScrat
         ) : fileName && <p className="note">{canEdit?"Select a highlighted asset or choose Add call-off to outline one.":"Select an asset highlight or locator to inspect its details."}</p>}
         {fileName && !context?.shared && <div className="chips" style={{marginTop:"auto"}}><button disabled={busy} onClick={exportJson}>Export JSON</button><label><button disabled={busy} onClick={e => e.currentTarget.nextSibling.click()}>Import JSON</button><input type="file" accept="application/json" onChange={importJson} hidden disabled={busy} /></label></div>}
       </aside>
-      {symbolOpen&&<SymbolFinder targetCanvas={host.current?.querySelector("canvas")} region={regionBounds||undefined} onClose={()=>setSymbolOpen(false)} onMatches={receiveSymbols}/>}
+      {symbolOpen&&<SymbolFinder targetCanvas={renderedCanvas} vectorIndex={vectorIndex} region={regionBounds||undefined} onClose={()=>setSymbolOpen(false)} onMatches={receiveSymbols}/>}
     </div>
   );
 }

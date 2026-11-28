@@ -15,7 +15,7 @@ const FAMILIES = [
 const clamp=n=>Math.max(0,Math.min(1,n));
 const box=(a,b)=>({left:Math.min(a.x,b.x),top:Math.min(a.y,b.y),right:Math.max(a.x,b.x),bottom:Math.max(a.y,b.y)});
 
-export default function SymbolFinder({targetCanvas,region,onClose,onMatches}){
+export default function SymbolFinder({targetCanvas,vectorIndex,region,onClose,onMatches}){
   const canvas=useRef(null), drag=useRef(null), doc=useRef(null), cancel=useRef(null);
   const mounted=useRef(true);
   const [source,setSource]=useState("");
@@ -30,6 +30,7 @@ export default function SymbolFinder({targetCanvas,region,onClose,onMatches}){
   const [busy,setBusy]=useState(false),[searching,setSearching]=useState(false);
   const [progress,setProgress]=useState(0),[error,setError]=useState("");
   const [whole,setWhole]=useState(false);
+  const [vectorAssisted,setVectorAssisted]=useState(!!vectorIndex?.boxes?.length);
   const [catalogue,setCatalogue]=useState([]);
   const [sourceName,setSourceName]=useState("");
   const [catalogueNote,setCatalogueNote]=useState("");
@@ -116,7 +117,7 @@ export default function SymbolFinder({targetCanvas,region,onClose,onMatches}){
     try{
       const templates=batch?catalogue:[currentTemplate()];
       const target=targetCanvas.getContext("2d").getImageData(0,0,targetCanvas.width,targetCanvas.height);
-      const result=await scanCatalogue(target,templates,{region:whole?undefined:region,signal:controller.signal,onProgress:setProgress});
+      const result=await scanCatalogue(target,templates,{region:whole?undefined:region,signal:controller.signal,vectorBoxes:vectorAssisted?vectorIndex?.boxes:undefined,onProgress:setProgress});
       if(mounted.current)onMatches(result);
     }catch(err){if(mounted.current)setError(err.message);}
     finally{if(mounted.current){setBusy(false);setSearching(false);}cancel.current=null;}
@@ -149,6 +150,8 @@ export default function SymbolFinder({targetCanvas,region,onClose,onMatches}){
           <p className="note">Approximate longest dimension in the rendered target canvas ({targetCanvas?.width} × {targetCanvas?.height} px). Try a narrow range first.</p>
           <label className="field">Match strictness: {threshold}%<input type="range" min={80} max={97} step={1} value={threshold} disabled={busy} onChange={e=>setThreshold(Number(e.target.value))}/></label>
           <label className="symbolCheck"><input type="checkbox" checked={whole} disabled={busy} onChange={e=>setWhole(e.target.checked)}/>Search whole page, including tables and notes</label>
+          <label className="symbolCheck"><input type="checkbox" checked={vectorAssisted} disabled={busy||!vectorIndex?.boxes?.length} onChange={e=>setVectorAssisted(e.target.checked)}/>Vector-assisted search (compact path regions)</label>
+          <p className="note">{vectorIndex?.boxes?.length?`${vectorIndex.boxes.length.toLocaleString()} compact PDF path bounds indexed. Assisted search narrows the raster search area and can miss symbols outside indexed paths. Uncheck for full raster search.`:"Vector index unavailable: "+(vectorIndex?.reason||"no compact paths")+". Raster search remains available."}</p>
           <p className="note">Search compares shape across sizes and orientations. Results are unverified suggestions, not evidence that equipment exists. Some symbols will be missed or confused.</p>
           {error&&<p className="error" role="alert">{error}</p>}
           {searching&&<><progress max={1} value={progress}/><button onClick={()=>cancel.current?.abort()}>Cancel search</button></>}
