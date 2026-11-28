@@ -3,11 +3,11 @@ const aliases={id:/^(activity id|task id|id|activity code)$/i,name:/^(activity n
 const ignoredHeaders=/^(total float|free float|float|% complete|percent complete|activity % complete|physical % complete|predecessors?|successors?|resource names?|resources?|calendar|wbs|wbs code|status|activity status|actual start|actual finish|remaining duration|baseline duration|constraint|notes|remarks|responsible manager)$/i;
 export const programmeFields=["id","name","duration","start","finish"];
 const months=["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
-export function parseDate(raw){
- const s=String(raw||"").trim();let y,m,d;
+export function parseDate(raw,{shortYear=false}={}){
+ const s=String(raw||"").trim().replace(/\s+A$/i,"").replace(/\*$/,"").trim();let y,m,d;
  let a=s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
  if(a){[,y,m,d]=a.map(Number);}
- else if((a=s.match(/^(\d{1,2})[\s/-]([A-Za-z]{3})[\s/-](\d{2}|\d{4})$/))){d=Number(a[1]);m=months.indexOf(a[2].toLowerCase())+1;y=Number(a[3]);if(a[3].length===2)return null;}
+ else if((a=s.match(/^(\d{1,2})[\s/-]([A-Za-z]{3})[\s/-](\d{2}|\d{4})$/))){d=Number(a[1]);m=months.indexOf(a[2].toLowerCase())+1;y=Number(a[3]);if(a[3].length===2){if(!shortYear)return null;y+=2000;}}
  else if((a=s.match(/^(\d{1,2})[/.](\d{1,2})[/.](\d{4})$/))){d=Number(a[1]);m=Number(a[2]);y=Number(a[3]);}
  else return null;
  if(y<1900||y>2200||m<1||m>12||d<1||d>31)return null;
@@ -33,7 +33,7 @@ function header(line){
  const recognised=hits.filter(h=>h.key!=="ignore");if(new Set(recognised.map(h=>h.key)).size!==recognised.length)return null;
  return hits.sort((a,b)=>a.x-b.x);
 }
-export function parseProgrammePages(pages,{calibration=null}={}){
+export function parseProgrammePages(pages,{calibration=null,shortYear=true}={}){
  const activities=[],warnings=[];
  for(const page of pages){
   const lines=groupLines(page.items||[]);let columns=null,found=0;
@@ -49,15 +49,21 @@ export function parseProgrammePages(pages,{calibration=null}={}){
     const col=columns.filter(c=>c.x<=cell.x+3).at(-1);if(!col||col.key==="ignore")continue;
     values[col.key]=[values[col.key],cell.text.trim()].filter(Boolean).join(" ");
    }
-   const startRaw=values.start||"",finishRaw=values.finish||"",name=values.name||"";
+   // A P6-style row may combine description, duration and dates in a single
+   // PDF text run. Recover only a bounded, unambiguous trailing pattern.
+   const recovered=recoverScheduleTail(line,columns,values,shortYear);
+   const startRaw=recovered.start||"",finishRaw=recovered.finish||"",name=recovered.name||"";
    if(!name||(!startRaw&&!finishRaw)){warnings.push({page:page.page,line:raw,reason:"Unmapped or undated row; inspect source"});continue;}
    if(line.cells.some(c=>/[\r\n]/.test(c.text))){warnings.push({page:page.page,line:raw,reason:"PDF contains a multi-line text run; individual row positions cannot be verified"});continue;}
-   const start=parseDate(startRaw),finish=parseDate(finishRaw),flags=[];
+   const start=parseDate(startRaw,{shortYear}),finish=parseDate(finishRaw,{shortYear}),flags=[...recovered.flags];
+   if(!start&&!finish){warnings.push({page:page.page,line:raw,reason:"Neither schedule date could be assigned reliably; not exported as an activity"});continue;}
+   if(!/[A-Za-z]/.test(name)||/^\d+(?:\.\d+)?\s*[dhwm](?:\s+\d+(?:\.\d+)?\s*[dhwm])*$/i.test(name)||/^\d{1,2}[-/]\w+[-/]\d{2,4}(?:\s+A)?$/i.test(name)){warnings.push({page:page.page,line:raw,reason:"No reliable activity description; review source"});continue;}
    if(!start)flags.push("Start missing or unsupported format");if(!finish)flags.push("Finish missing or unsupported format");
    if(start&&finish&&finish<start)flags.push("Finish earlier than start");
-   if(!values.id)flags.push("No activity ID extracted");
-   if(!values.duration)flags.push("Duration not extracted");
-   activities.push({page:page.page,sourceY:Math.round(line.y*100)/100,id:values.id||"",name,start:start||"",finish:finish||"",startRaw,finishRaw,duration:values.duration||"",review:flags.join("; ")||"Verify against source",raw});found++;
+   if(!recovered.id)flags.push("No activity ID extracted (may be a summary row)");
+   if(!recovered.duration)flags.push("Duration not extracted");
+   if(shortYear&&[startRaw,finishRaw].some(v=>/[-\s][A-Za-z]{3}[-\s]\d{2}(?:\s+A|\*)?$/i.test(v)))flags.push("Two-digit year interpreted as 20xx; verify");
+   activities.push({page:page.page,sourceY:Math.round(line.y*100)/100,id:recovered.id||"",name,start:start||"",finish:finish||"",startRaw,finishRaw,duration:recovered.duration||"",review:flags.join("; ")||"Verify against source",raw});found++;
    if(activities.length>10000)throw Error("Programme exceeds 10,000 candidate rows; split PDF.");
   }
   if(!columns)warnings.push({page:page.page,line:"",reason:"No supported activity/start/finish header found"});
@@ -82,4 +88,45 @@ export function validateCalibration(calibration,line){
  if(!["name","start","finish"].every(k=>out.some(c=>c.key===k)))throw Error("Select activity, start and finish columns.");
  if(out.find(c=>c.key==="ignore")?.x<=Math.max(...out.filter(c=>c.key!=="ignore").map(c=>c.x)))throw Error("The right-hand ignore boundary must follow all selected fields.");
  return out.sort((a,b)=>a.x-b.x);
+}
+
+// Separate schedule tokens semantically when PDF.js combines adjacent columns.
+// Preserve the original row; a single date without a reliable column remains
+// ambiguous (especially for milestones) and is not arbitrarily assigned.
+export function recoverScheduleTail(line,columns,values,shortYear=true){
+ const result={...values,flags:[]};
+ const idPattern=/^(?=[A-Za-z0-9._/-]*\d)[A-Za-z0-9][A-Za-z0-9._/-]{0,79}$/;
+ const dateToken=/\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[-/ ](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[-/ ]\d{2,4}|\d{1,2}[/.]\d{1,2}[/.]\d{4})(?:\s+A\b|\*)?/gi;
+ const durationToken=/\b\d+(?:\.\d+)?\s*(?:d|h|w|m)(?:\s+\d+(?:\.\d+)?\s*(?:d|h|w|m))*\b/i;
+ const nameColumn=columns.find(c=>c.key==="name"),idColumn=columns.find(c=>c.key==="id");
+ const core=columns.filter(c=>c.key!=="ignore"),boundary=columns.filter(c=>c.key==="ignore"&&c.x>Math.max(...core.map(k=>k.x))).sort((a,b)=>a.x-b.x)[0]?.x??Infinity;
+ const rowText=line.cells.filter(c=>c.x<boundary-1).map(c=>c.text.trim()).join(" ");
+ // Prefer clean, independently mapped dates. Only recover a two-date sequence
+ // if exactly two date tokens exist and the header orders start before finish.
+ const dateMatches=[...rowText.matchAll(dateToken)];
+ const startOk=parseDate(result.start,{shortYear}),finishOk=parseDate(result.finish,{shortYear});
+ if((!startOk||!finishOk)&&dateMatches.length===2&&columns.find(c=>c.key==="start").x<columns.find(c=>c.key==="finish").x){
+  const a=dateMatches[0][0],b=dateMatches[1][0];
+  if(parseDate(a,{shortYear})&&parseDate(b,{shortYear})&&(!startOk||startOk===parseDate(a,{shortYear}))&&(!finishOk||finishOk===parseDate(b,{shortYear}))){
+   result.start=a;result.finish=b;result.flags.push("Dates recovered from combined row; verify column association");
+  }
+ }
+ // Only remove trailing scheduling metadata if a duration or a date is
+ // actually present at the end of the activity-name run.
+ let name=String(result.name||"").trim();
+ const suffixDates=[...name.matchAll(dateToken)];
+ if(suffixDates.length){
+  const first=suffixDates[0],tail=name.slice(first.index).replace(dateToken,"").replace(/[\s*|]+/g,"");
+  if(!tail){name=name.slice(0,first.index).trim();result.flags.push("Combined activity/date text separated");}
+ }
+ const dur=name.match(new RegExp(durationToken.source+"$","i"));
+ if(dur){if(!result.duration||!new RegExp("^"+durationToken.source+"$","i").test(result.duration))result.duration=dur[0].trim();name=name.slice(0,dur.index).trim();result.flags.push("Duration recovered from activity text");}
+ // Summary names often align to the ID column. Do not label them as IDs.
+ if(result.id&&!idPattern.test(result.id.trim())){
+  const summary=result.id.trim();
+  if(!name||/^\d+(?:\.\d+)?\s*[dhwm]$/i.test(name)){name=summary;result.id="";result.flags.push("Possible summary / WBS row");}
+  else {result.flags.push("Unusual activity ID; verify");}
+ }
+ result.name=name;
+ return result;
 }
