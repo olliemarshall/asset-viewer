@@ -1,7 +1,7 @@
 import {findSymbolMatches} from "./symbol-match.js";
 export const MAX_TEMPLATES=24;
 export const MAX_PIXELS=16384;
-export const ENGINE_VERSION="shape-batch-1";
+export const ENGINE_VERSION="shape-batch-2";
 export function validateTemplate(t){
  if(!t||typeof t!=="object"||typeof t.id!=="string"||t.id.length>100||typeof t.type!=="string"||!["signal","whistle_board","speed_board","notice_board","points","track_circuit","axle_counter","treadle","wheel_sensor","aws","tpws","level_crossing_equipment","location_case","pole","telephone","other"].includes(t.type)||typeof t.ref!=="string"||t.ref.length>250||!Number.isInteger(t.width)||!Number.isInteger(t.height)||t.width<4||t.height<4||t.width*t.height>MAX_PIXELS||!Array.isArray(t.mask)||t.mask.length!==t.width*t.height||!t.mask.every(x=>x===0||x===1)||!t.mask.includes(1)||!t.mask.includes(0))throw Error("Invalid symbol template.");
  if(!Number.isInteger(t.minSize)||!Number.isInteger(t.maxSize)||t.minSize<8||t.maxSize>100||t.minSize>t.maxSize||!Number.isFinite(t.threshold)||t.threshold<.8||t.threshold>.97)throw Error("Invalid recognition settings.");
@@ -29,14 +29,14 @@ function imageFor(t){
  for(let i=0;i<t.mask.length;i++){const v=t.mask[i]?0:255;data.set([v,v,v,255],i*4);}
  return {data,width:t.width,height:t.height};
 }
-export async function scanCatalogue(target,templates,{region,signal,onProgress=()=>{}}={}){
+export async function scanCatalogue(target,templates,{region,signal,vectorBoxes,onProgress=()=>{}}={}){
  if(!templates.length||templates.length>MAX_TEMPLATES)throw Error("Choose between 1 and 24 templates.");
- const matches=[];let truncated=false;
+ const matches=[],methods=new Set();let truncated=false,anchors=0,allInk=0;
  for(let i=0;i<templates.length;i++){
   if(signal?.aborted)throw Error("Search cancelled.");
   const t=validateTemplate(templates[i]);
-  const result=await findSymbolMatches(target,imageFor(t),{minSize:t.minSize,maxSize:t.maxSize,threshold:t.threshold,region,signal,onProgress:p=>onProgress((i+p)/templates.length)});
-  truncated ||= result.truncated;
+  const result=await findSymbolMatches(target,imageFor(t),{minSize:t.minSize,maxSize:t.maxSize,threshold:t.threshold,region,signal,vectorBoxes,onProgress:p=>onProgress((i+p)/templates.length)});
+  truncated ||= result.truncated;methods.add(result.method);anchors+=result.anchors;allInk+=result.allInk;
   matches.push(...result.matches.map(m=>({...m,type:t.type,ref:t.ref,templateId:t.id})));
  }
  // Same-family alternatives are duplicates; differing families remain visible for review.
@@ -46,5 +46,5 @@ export async function scanCatalogue(target,templates,{region,signal,onProgress=(
   if(kept.length>=150){truncated=true;break;}
   kept.push(m);
  }
- onProgress(1);return {matches:kept,truncated,engine:ENGINE_VERSION};
+ onProgress(1);return {matches:kept,truncated,engine:ENGINE_VERSION,method:methods.size>1?"mixed":Array.from(methods)[0],anchors,allInk};
 }
