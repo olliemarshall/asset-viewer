@@ -165,6 +165,7 @@ function Portfolio({user}){
       ?db.from("schemes").update(values).eq("id",editingScheme).select("id").single()
       :db.from("schemes").insert({...values,project_id:project.id}).select("id").single(),()=>{setSchemeDraft(emptyScheme);setEditingScheme(null);setForm(null);});
   }
+  function deleteRootFolder(item){if(!project||!canEditScheme||project.status!=="active"||busy)return;if(!window.confirm("Delete folder "+item.name+"? Only empty folders can be deleted; folders containing documents, subfolders or master assets must be emptied or archived."))return;write(()=>db.from("schemes").delete().eq("project_id",project.id).eq("id",item.id).select("id").single());}
   function toggleStatus(table,item){
     const status=item.status==="active"?"archived":"active";
     if(!window.confirm((status==="archived"?"Archive ":"Restore ")+item.name+"?"))return;
@@ -240,7 +241,7 @@ function Portfolio({user}){
           <p>{item.description||"No description provided."}</p>
           {!project&&<span className="note">{schemes.filter(s=>s.project_id===item.id&&s.status==="active").length} active folders</span>}
           <div className="swRecordActions"><button className="swOpen" disabled={busy} onClick={()=>project?chooseScheme(item.id):chooseProject(item.id)}>{project?"Open folder":"Open project"} →</button>
-          {!project&&<button disabled={busy} onClick={()=>openProjectTeam(item.id)}>Engineering team</button>}{(project?canEditScheme&&project.status==="active":admin)&&<><button disabled={busy} onClick={()=>project?editScheme(item):editProject(item)}>Edit</button><button disabled={busy} onClick={()=>toggleStatus(project?"schemes":"projects",item)}>{item.status==="active"?"Archive":"Restore"}</button></>}</div>
+          {!project&&<button disabled={busy} onClick={()=>openProjectTeam(item.id)}>Engineering team</button>}{(project?canEditScheme&&project.status==="active":admin)&&<><button disabled={busy} onClick={()=>project?editScheme(item):editProject(item)}>Edit</button><button disabled={busy} onClick={()=>toggleStatus(project?"schemes":"projects",item)}>{item.status==="active"?"Archive":"Restore"}</button>{project&&<button disabled={busy} title="Only empty folders can be deleted" onClick={()=>deleteRootFolder(item)}>Delete</button>}</>}</div>
         </article>)}</div>
       </>:<div className="swEmpty"><h2>Start with an organisation</h2><p>Create an organisation to manage engineering projects and documents.</p></div>}
       <footer className="swFooter">SchemeWorks · Development preview · Use approved test data only. Drawing call-offs and assurance records are working drafts; engineering verification required.</footer>
