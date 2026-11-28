@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import AssetViewer from "./AssetViewer";
+import {ReverseDeliverableLinks} from "./DeliverableRelationships";
 
 const BUCKET="scheme-drawings";
 const DISCIPLINES=["Unassigned","Signalling","Track","E&P","Civils","Telecoms","Other"];
@@ -24,6 +25,7 @@ export default function DrawingRegister({db,user,scheme,project,canUpload,onClos
   const [uploadOpen,setUploadOpen]=useState(false);
   const [folders,setFolders]=useState([]),[locations,setLocations]=useState({});
   const [folderId,setFolderId]=useState(null),[folderForm,setFolderForm]=useState(null),[folderName,setFolderName]=useState("");
+  const [linkedDrawing,setLinkedDrawing]=useState(null);
   const [moving,setMoving]=useState(null),[destination,setDestination]=useState("");
   const [search,setSearch]=useState("");
   const [dragging,setDragging]=useState(null),[dropTarget,setDropTarget]=useState(null);
@@ -160,7 +162,8 @@ export default function DrawingRegister({db,user,scheme,project,canUpload,onClos
     {loading?<p>Loading drawings…</p>:!visibleDrawings.length?<p className="schemeEmpty">{search.trim()?"No matching drawings.":"No drawing revisions in this folder."}</p>:<div className="schemeList">
       {visibleDrawings.map(row=><article className={"schemeCard"+(dragging===row.id?" swDragging":"")} key={row.id} draggable={canUpload&&!busy&&row.upload_status==="ready"} onDragStart={e=>startDrag(e,row)} onDragEnd={endDrag}>
         <div><h3>{row.title}</h3><p>{row.reference} · Rev {row.revision} · {row.discipline}</p><p>{row.filename} · {(Number(row.byte_size)/1048576).toFixed(2)} MiB · {new Date(row.created_at).toLocaleDateString("en-GB")}</p><p>{row.description}</p>{search.trim()&&<p>{ancestry(locations[row.id]).map(f=>f.name).join(" / ")||"Root"}</p>}<span className="note">{row.upload_status==="ready"?"Stored PDF":"Upload pending"}</span></div>
-        <div className="chips">{row.upload_status==="ready"?<><button disabled={busy} onClick={()=>open(row)}>Open</button>{canUpload&&<button disabled={busy} onClick={()=>{setMoving(row.id);setDestination(locations[row.id]||"");}}>Move</button>}</>:canUpload&&row.uploaded_by===user.id&&<button disabled={busy} onClick={()=>{setRetry(row.id);setFile(null);setUploadOpen(false);}}>Resume upload</button>}</div>
+        <div className="chips">{row.upload_status==="ready"?<><button disabled={busy} onClick={()=>open(row)}>Open</button><button disabled={busy} onClick={()=>setLinkedDrawing(v=>v===row.id?null:row.id)}>{linkedDrawing===row.id?"Hide links":"Deliverables"}</button>{canUpload&&<button disabled={busy} onClick={()=>{setMoving(row.id);setDestination(locations[row.id]||"");}}>Move</button>}</>:canUpload&&row.uploaded_by===user.id&&<button disabled={busy} onClick={()=>{setRetry(row.id);setFile(null);setUploadOpen(false);}}>Resume upload</button>}</div>
+      {linkedDrawing===row.id&&<ReverseDeliverableLinks db={db} project={project} field="drawing_id" id={row.id} onOpenRecord={onOpenRecord}/>}
       {moving===row.id&&<div className="folderMove"><label className="field">Move to<select value={destination} onChange={e=>setDestination(e.target.value)}><option value="">Root</option>{folders.map(f=><option key={f.id} value={f.id}>{ancestry(f.id).map(x=>x.name).join(" / ")}</option>)}</select></label><button disabled={busy} onClick={()=>perform(async()=>{await moveDrawing(row,destination||null);setMoving(null);await refresh();})}>Move drawing</button><button disabled={busy} onClick={()=>setMoving(null)}>Cancel</button></div>}
       </article>)}
     </div>}
