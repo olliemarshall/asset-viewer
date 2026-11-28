@@ -26,6 +26,13 @@ export default function DrawingRegister({db,user,scheme,project,canUpload,onClos
   const [folderId,setFolderId]=useState(null),[folderForm,setFolderForm]=useState(null),[folderName,setFolderName]=useState("");
   const [moving,setMoving]=useState(null),[destination,setDestination]=useState("");
   const [search,setSearch]=useState("");
+  const [dragging,setDragging]=useState(null),[dropTarget,setDropTarget]=useState(null);
+  const dragRef=useRef(null);
+  function startDrag(e,row){if(!canUpload||busy||row.upload_status!=="ready"){e.preventDefault();return;}dragRef.current=row.id;setDragging(row.id);e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("application/x-schemeworks-drawing",row.id);}
+  function endDrag(){dragRef.current=null;setDragging(null);setDropTarget(null);}
+  function targetProps(id){return {onDragOver:e=>{if(!canUpload||busy||!dragRef.current)return;e.preventDefault();e.stopPropagation();e.dataTransfer.dropEffect="move";setDropTarget(id||"root");},onDragLeave:e=>{if(!e.currentTarget.contains(e.relatedTarget))setDropTarget(t=>t===(id||"root")?null:t);},onDrop:e=>{if(!canUpload||busy||!dragRef.current)return;e.preventDefault();e.stopPropagation();const row=drawings.find(d=>d.id===dragRef.current&&d.upload_status==="ready");endDrag();if(!row||(locations[row.id]||null)===id)return;perform(async()=>{await moveDrawing(row,id);setNotice("Drawing moved.");await refresh();});}};}
+  function deleteFolder(){if(!canUpload||!folder||busy)return;if(childFolders.length||drawings.some(d=>locations[d.id]===folderId)){setError("Move documents and subfolders out before deleting this folder.");return;}if(!window.confirm("Delete empty folder "+folder.name+"?"))return;perform(async()=>{assertResult(await db.from("drawing_folders").delete().eq("scheme_id",scheme.id).eq("id",folder.id).select("id").single());navigateFolder(folder.parent_id||null);setNotice("Empty folder deleted.");await refresh();});}
+  function chooseUpload(selected){if(!selected||!canUpload||busy)return;setRetry(null);setUploadOpen(true);setFile(selected);setDraft(d=>({...d,title:d.title||selected.name.replace(/\\.pdf$/i,"")}));}
   const folder=folders.find(f=>f.id===folderId);
   function ancestry(id){
     const result=[],seen=new Set();
@@ -46,7 +53,7 @@ export default function DrawingRegister({db,user,scheme,project,canUpload,onClos
   async function moveDrawing(row,to){
     const current=await db.from("drawing_folder_locations").select("drawing_id").eq("drawing_id",row.id).maybeSingle();
     const exists=assertResult(current);
-    if(exists)assertResult(await db.from("drawing_folder_locations").update({folder_id:to}).eq("drawing_id",row.id).select("drawing_id").single());
+    if(exists)assertResult(await db.from("drawing_folder_locations").update({folder_id:to}).eq("scheme_id",scheme.id).eq("drawing_id",row.id).select("drawing_id").single());
     else if(to)assertResult(await db.from("drawing_folder_locations").insert({drawing_id:row.id,scheme_id:scheme.id,folder_id:to}).select("drawing_id").single());
   }
   const [scratchChanged,setScratchChanged]=useState(false);
@@ -135,16 +142,17 @@ export default function DrawingRegister({db,user,scheme,project,canUpload,onClos
     <p className="note">Private PDF revisions · shared with authorised project members. Only upload files approved for this development environment.</p>
     {error&&<p className="error" role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
     <div className="folderToolbar">
-      <nav className="folderTrail" aria-label="Drawing folders"><button disabled={busy} onClick={()=>navigateFolder(null)}>{scheme.name}</button>{trail.map(f=><span key={f.id}> / <button disabled={busy} onClick={()=>navigateFolder(f.id)}>{f.name}</button></span>)}</nav>
-      <div className="chips">{canUpload&&<><button disabled={busy} onClick={()=>{setFolderForm("new");setFolderName("");}}>＋ New folder</button>{folder&&<button disabled={busy} onClick={()=>{setFolderForm("rename");setFolderName(folder.name);}}>Rename folder</button>}</>}<button disabled={busy||loading} onClick={refresh}>Refresh</button></div>
+      <nav className="folderTrail" aria-label="Drawing folders"><button className={dropTarget==="root"?"swDropTarget":""} {...targetProps(null)} disabled={busy} onClick={()=>navigateFolder(null)}>{scheme.name}</button>{trail.map(f=><span key={f.id}> / <button className={dropTarget===f.id?"swDropTarget":""} {...targetProps(f.id)} disabled={busy} onClick={()=>navigateFolder(f.id)}>{f.name}</button></span>)}</nav>
+      <div className="chips">{canUpload&&<><button disabled={busy} onClick={()=>{setFolderForm("new");setFolderName("");}}>＋ New folder</button>{folder&&<><button disabled={busy} onClick={()=>{setFolderForm("rename");setFolderName(folder.name);}}>Rename</button><button disabled={busy||loading||!!childFolders.length||drawings.some(d=>locations[d.id]===folderId)} title="Only empty folders can be deleted" onClick={deleteFolder}>Delete empty folder</button></>}</>}<button disabled={busy||loading} onClick={refresh}>Refresh</button></div>
     </div>
+    {canUpload&&<div className="swUploadDrop" onDragOver={e=>{if(!busy&&e.dataTransfer.types.includes("Files")){e.preventDefault();e.dataTransfer.dropEffect="copy";}}} onDrop={e=>{if(!e.dataTransfer.types.includes("Files"))return;e.preventDefault();if(busy)return;const files=Array.from(e.dataTransfer.files);if(files.length!==1||!files[0].name.toLowerCase().endsWith(".pdf")){setError("Drop one PDF at a time; metadata is required before upload.");return;}chooseUpload(files[0]);}}>Drop a PDF here to prepare an upload, or drag stored drawings onto folders or breadcrumbs to move them.</div>}
     <input className="drawingSearch" aria-label="Search all drawings" placeholder="Search drawings in this folder tree…" value={search} onChange={e=>setSearch(e.target.value)}/>
     {folderForm&&<form className="swFormPanel swForm" onSubmit={saveFolder}><h2>{folderForm==="rename"?"Rename folder":"Create folder"}</h2><label>Folder name<input required maxLength={120} value={folderName} onChange={e=>setFolderName(e.target.value)}/></label><div className="chips"><button className="swPrimary" disabled={busy}>Save</button><button type="button" disabled={busy} onClick={()=>setFolderForm(null)}>Cancel</button></div></form>}
-    {!search.trim()&&<div className="folderGrid">{childFolders.map(f=><button key={f.id} className="folderTile" disabled={busy} onClick={()=>navigateFolder(f.id)}><span className="folderGlyph" aria-hidden="true">▰</span><span>{f.name}<small>{folders.filter(x=>x.parent_id===f.id).length} folders · {drawings.filter(d=>locations[d.id]===f.id).length} drawings</small></span><span aria-hidden="true">›</span></button>)}</div>}
+    {!search.trim()&&<div className="folderGrid">{childFolders.map(f=><button key={f.id} className={"folderTile"+(dropTarget===f.id?" swDropTarget":"")} {...targetProps(f.id)} disabled={busy} onClick={()=>navigateFolder(f.id)}><span className="folderGlyph" aria-hidden="true">▰</span><span>{f.name}<small>{folders.filter(x=>x.parent_id===f.id).length} folders · {drawings.filter(d=>locations[d.id]===f.id).length} drawings</small></span><span aria-hidden="true">›</span></button>)}</div>}
     {loading?<p>Loading drawings…</p>:!visibleDrawings.length?<p className="schemeEmpty">{search.trim()?"No matching drawings.":"No drawing revisions in this folder."}</p>:<div className="schemeList">
-      {visibleDrawings.map(row=><article className="schemeCard" key={row.id}>
+      {visibleDrawings.map(row=><article className={"schemeCard"+(dragging===row.id?" swDragging":"")} key={row.id} draggable={canUpload&&!busy&&row.upload_status==="ready"} onDragStart={e=>startDrag(e,row)} onDragEnd={endDrag}>
         <div><h3>{row.title}</h3><p>{row.reference} · Rev {row.revision} · {row.discipline}</p><p>{row.filename} · {(Number(row.byte_size)/1048576).toFixed(2)} MiB · {new Date(row.created_at).toLocaleDateString("en-GB")}</p><p>{row.description}</p>{search.trim()&&<p>{ancestry(locations[row.id]).map(f=>f.name).join(" / ")||"Root"}</p>}<span className="note">{row.upload_status==="ready"?"Stored PDF":"Upload pending"}</span></div>
-        <div className="chips">{row.upload_status==="ready"?<><button disabled={busy} onClick={()=>open(row)}>Open drawing</button>{canUpload&&<button disabled={busy} onClick={()=>{setMoving(row.id);setDestination(locations[row.id]||"");}}>Move</button>}</>:canUpload&&row.uploaded_by===user.id&&<button disabled={busy} onClick={()=>{setRetry(row.id);setFile(null);setUploadOpen(false);}}>Resume upload</button>}</div>
+        <div className="chips">{row.upload_status==="ready"?<><button disabled={busy} onClick={()=>open(row)}>Open</button>{canUpload&&<button disabled={busy} onClick={()=>{setMoving(row.id);setDestination(locations[row.id]||"");}}>Move</button>}</>:canUpload&&row.uploaded_by===user.id&&<button disabled={busy} onClick={()=>{setRetry(row.id);setFile(null);setUploadOpen(false);}}>Resume upload</button>}</div>
       {moving===row.id&&<div className="folderMove"><label className="field">Move to<select value={destination} onChange={e=>setDestination(e.target.value)}><option value="">Root</option>{folders.map(f=><option key={f.id} value={f.id}>{ancestry(f.id).map(x=>x.name).join(" / ")}</option>)}</select></label><button disabled={busy} onClick={()=>perform(async()=>{await moveDrawing(row,destination||null);setMoving(null);await refresh();})}>Move drawing</button><button disabled={busy} onClick={()=>setMoving(null)}>Cancel</button></div>}
       </article>)}
     </div>}
@@ -153,8 +161,8 @@ export default function DrawingRegister({db,user,scheme,project,canUpload,onClos
       {[["title","Drawing title",200],["reference","Drawing reference",100],["revision","Revision",40]].map(([k,label,max])=><label key={k}>{label}<input required maxLength={max} disabled={busy} value={draft[k]} onChange={e=>setDraft(d=>({...d,[k]:e.target.value}))}/></label>)}
       <label>Discipline<select value={draft.discipline} disabled={busy} onChange={e=>setDraft(d=>({...d,discipline:e.target.value}))}>{DISCIPLINES.map(d=><option key={d}>{d}</option>)}</select></label>
       <label>Description<textarea maxLength={4000} value={draft.description} disabled={busy} onChange={e=>setDraft(d=>({...d,description:e.target.value}))}/></label>
-      <label>PDF (max 25 MiB)<input ref={input} type="file" accept="application/pdf,.pdf" required disabled={busy} onChange={e=>setFile(e.target.files[0]||null)}/></label>
-      <button className="swPrimary" disabled={busy||!file}>{busy?"Uploading / verifying…":"Upload drawing"}</button>
+      <label>PDF (max 25 MiB)<input ref={input} type="file" accept="application/pdf,.pdf" required={!file} disabled={busy} onChange={e=>setFile(e.target.files[0]||null)}/></label>
+      {file&&<p className="note">Selected: {file.name}</p>}<button className="swPrimary" disabled={busy||!file}>{busy?"Uploading / verifying…":"Upload drawing"}</button>
     </form>}
     {!canUpload&&<p className="note">Read-only drawing access. Uploading requires an editor or administrator on an active project and folder.</p>}
   </section>;
