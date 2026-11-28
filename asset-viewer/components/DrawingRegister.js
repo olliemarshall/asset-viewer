@@ -16,7 +16,7 @@ async function validate(file){
   return {buffer,hash:await sha(buffer)};
 }
 function assertResult(result){if(result.error)throw result.error;return result.data;}
-export default function DrawingRegister({db,user,scheme,project,canUpload,onClose,initialDrawing,onOpenRecord,onOpenAsset}){
+export default function DrawingRegister({db,user,scheme,project,canUpload,onClose,initialDrawing,onOpenRecord,onOpenAsset,onDirtyChange}){
   const [drawings,setDrawings]=useState([]),[draft,setDraft]=useState(empty);
   const [file,setFile]=useState(null),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
   const [error,setError]=useState(""),[notice,setNotice]=useState(""),[opened,setOpened]=useState(null);
@@ -127,18 +127,18 @@ export default function DrawingRegister({db,user,scheme,project,canUpload,onClos
   }
   useEffect(()=>{if(!loading&&!busy&&initialDrawing&&!initialOpened.current){initialOpened.current=true;const row=drawings.find(d=>d.id===initialDrawing.drawingId&&d.upload_status==="ready");if(row)open(row);else setError("Linked drawing is unavailable.");}},[loading,busy,drawings,initialDrawing]);
   if(opened)return <div className="sharedDrawingOverlay">
-    <div className="sharedDrawingBanner"><button onClick={()=>{if(!scratchChanged||window.confirm("You have unsaved call-off edits. Discard changes and close this drawing?")){setOpened(null);setScratchChanged(false);}}}>← Drawing register</button><span>{project.name} / {scheme.name} / {opened.row.reference} · Rev {opened.row.revision}</span><span>Shared drawing · saved call-offs are visible to authorised project members</span></div>
-    <AssetViewer key={opened.row.id} context={{scope:"shared:"+user.id+":"+opened.row.id,title:opened.row.title+" · Rev "+opened.row.revision,shared:true}} initialPdf={{buffer:opened.buffer,name:opened.row.filename}} onScratchChange={setScratchChanged} sharedStore={{db,drawingId:opened.row.id,schemeId:scheme.id,projectId:project.id,canEdit:canUpload,snapshot:opened.snapshot,initialCalloffId:initialDrawing?.drawingId===opened.row.id?initialDrawing.calloffId:null,onOpenRecord,onOpenAsset}}/>
+    <div className="sharedDrawingBanner"><button onClick={()=>{if(!scratchChanged||window.confirm("You have unsaved call-off edits. Discard changes and close this drawing?")){setOpened(null);setScratchChanged(false);onDirtyChange?.(false);}}}>← Drawing register</button><span>{project.name} / {scheme.name} / {opened.row.reference} · Rev {opened.row.revision}</span><span>Shared drawing · saved call-offs are visible to authorised project members</span></div>
+    <AssetViewer key={opened.row.id} context={{scope:"shared:"+user.id+":"+opened.row.id,title:opened.row.title+" · Rev "+opened.row.revision,shared:true}} initialPdf={{buffer:opened.buffer,name:opened.row.filename}} onScratchChange={dirty=>{setScratchChanged(dirty);onDirtyChange?.(dirty);}} sharedStore={{db,drawingId:opened.row.id,schemeId:scheme.id,projectId:project.id,canEdit:canUpload,snapshot:opened.snapshot,initialCalloffId:initialDrawing?.drawingId===opened.row.id?initialDrawing.calloffId:null,onOpenRecord,onOpenAsset}}/>
   </div>;
   return <section className="drawingRegister">
-    <div className="swSectionHeader"><h2>Drawing register</h2><div className="chips">{canUpload&&<button className="swPrimary" disabled={busy} onClick={()=>{setRetry(null);setUploadOpen(v=>!v);setFile(null);}}>{uploadOpen?"Cancel upload":"＋ Upload drawing"}</button>}<button disabled={busy} onClick={onClose}>Back to schemes</button></div></div>
+    <div className="swSectionHeader"><h2>Documents</h2><div className="chips">{canUpload&&<button className="swPrimary" disabled={busy} onClick={()=>{setRetry(null);setUploadOpen(v=>!v);setFile(null);}}>{uploadOpen?"Cancel upload":"＋ Upload drawing"}</button>}<button disabled={busy} onClick={onClose}>Project folders</button></div></div>
     <p className="note">Private PDF revisions · shared with authorised project members. Only upload files approved for this development environment.</p>
     {error&&<p className="error" role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
     <div className="folderToolbar">
-      <nav className="folderTrail" aria-label="Drawing folders"><button disabled={busy} onClick={()=>navigateFolder(null)}>Drawing register</button>{trail.map(f=><span key={f.id}> / <button disabled={busy} onClick={()=>navigateFolder(f.id)}>{f.name}</button></span>)}</nav>
+      <nav className="folderTrail" aria-label="Drawing folders"><button disabled={busy} onClick={()=>navigateFolder(null)}>{scheme.name}</button>{trail.map(f=><span key={f.id}> / <button disabled={busy} onClick={()=>navigateFolder(f.id)}>{f.name}</button></span>)}</nav>
       <div className="chips">{canUpload&&<><button disabled={busy} onClick={()=>{setFolderForm("new");setFolderName("");}}>＋ New folder</button>{folder&&<button disabled={busy} onClick={()=>{setFolderForm("rename");setFolderName(folder.name);}}>Rename folder</button>}</>}<button disabled={busy||loading} onClick={refresh}>Refresh</button></div>
     </div>
-    <input className="drawingSearch" aria-label="Search all drawings" placeholder="Search drawings across all folders…" value={search} onChange={e=>setSearch(e.target.value)}/>
+    <input className="drawingSearch" aria-label="Search all drawings" placeholder="Search drawings in this folder tree…" value={search} onChange={e=>setSearch(e.target.value)}/>
     {folderForm&&<form className="swFormPanel swForm" onSubmit={saveFolder}><h2>{folderForm==="rename"?"Rename folder":"Create folder"}</h2><label>Folder name<input required maxLength={120} value={folderName} onChange={e=>setFolderName(e.target.value)}/></label><div className="chips"><button className="swPrimary" disabled={busy}>Save</button><button type="button" disabled={busy} onClick={()=>setFolderForm(null)}>Cancel</button></div></form>}
     {!search.trim()&&<div className="folderGrid">{childFolders.map(f=><button key={f.id} className="folderTile" disabled={busy} onClick={()=>navigateFolder(f.id)}><span className="folderGlyph" aria-hidden="true">▰</span><span>{f.name}<small>{folders.filter(x=>x.parent_id===f.id).length} folders · {drawings.filter(d=>locations[d.id]===f.id).length} drawings</small></span><span aria-hidden="true">›</span></button>)}</div>}
     {loading?<p>Loading drawings…</p>:!visibleDrawings.length?<p className="schemeEmpty">{search.trim()?"No matching drawings.":"No drawing revisions in this folder."}</p>:<div className="schemeList">
@@ -156,6 +156,6 @@ export default function DrawingRegister({db,user,scheme,project,canUpload,onClos
       <label>PDF (max 25 MiB)<input ref={input} type="file" accept="application/pdf,.pdf" required disabled={busy} onChange={e=>setFile(e.target.files[0]||null)}/></label>
       <button className="swPrimary" disabled={busy||!file}>{busy?"Uploading / verifying…":"Upload drawing"}</button>
     </form>}
-    {!canUpload&&<p className="note">Read-only drawing access. Uploading requires an editor or administrator on an active project and scheme.</p>}
+    {!canUpload&&<p className="note">Read-only drawing access. Uploading requires an editor or administrator on an active project and folder.</p>}
   </section>;
 }
