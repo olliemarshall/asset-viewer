@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { findSymbolMatches } from "../lib/symbol-match";
 import { loadPdfDocument } from "../lib/pdf-engine";
+import { makeTemplate,parseCatalogue,scanCatalogue,MAX_TEMPLATES } from "../lib/symbol-catalogue";
 
 // Category names refer to asset families; actual symbol images are selected
 // locally by an authorised user, not distributed with the application.
@@ -30,6 +30,10 @@ export default function SymbolFinder({targetCanvas,region,onClose,onMatches}){
   const [busy,setBusy]=useState(false),[searching,setSearching]=useState(false);
   const [progress,setProgress]=useState(0),[error,setError]=useState("");
   const [whole,setWhole]=useState(false);
+  const [catalogue,setCatalogue]=useState([]);
+  const [sourceName,setSourceName]=useState("");
+  const [catalogueNote,setCatalogueNote]=useState("");
+  const importRef=useRef(null);
 
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;cancel.current?.abort();doc.current?.destroy().catch(()=>{});doc.current=null;};},[]);
   useEffect(()=>{const handler=e=>{if(e.key==="Escape"&&!busy){e.stopPropagation();onClose();}};window.addEventListener("keydown",handler);return()=>window.removeEventListener("keydown",handler);},[busy,onClose]);
@@ -37,7 +41,7 @@ export default function SymbolFinder({targetCanvas,region,onClose,onMatches}){
     if(!targetCanvas||busy)return;
     const c=canvas.current;
     c.width=targetCanvas.width;c.height=targetCanvas.height;c.getContext("2d").drawImage(targetCanvas,0,0);
-    setSource("drawing");setZoom(180);setSelection(null);setError("");
+    setSourceName("Current drawing");setSource("drawing");setZoom(180);setSelection(null);setError("");
   }
 
   async function renderPage(pdf,n){
@@ -60,7 +64,7 @@ export default function SymbolFinder({targetCanvas,region,onClose,onMatches}){
       if(!mounted.current){await loaded.destroy();return;}
       const previous=doc.current;doc.current=loaded;
       await previous?.destroy();
-      setPageCount(loaded.numPages);
+      setSourceName(file.name);setPageCount(loaded.numPages);
       await renderPage(loaded,Math.min(15,loaded.numPages));
       setZoom(180);
     }catch(err){setError("Could not open reference PDF: "+err.message);}
@@ -84,26 +88,42 @@ export default function SymbolFinder({targetCanvas,region,onClose,onMatches}){
   }
   function move(e){if(drag.current)setSelection(box(drag.current,point(e)));}
   function end(e){if(drag.current){setSelection(box(drag.current,point(e)));drag.current=null;}}
-  async function search(){
-    if(!selection||busy||!targetCanvas)return;
+  function currentTemplate(){
+    if(!selection)throw Error("Select a symbol first.");
+    const c=canvas.current;
+    const x=Math.floor(selection.left*c.width),y=Math.floor(selection.top*c.height);
+    const w=Math.ceil(selection.right*c.width)-x,h=Math.ceil(selection.bottom*c.height)-y;
+    if(w<5||h<5||w*h>1000000)throw Error("Select a small rectangle around one complete symbol.");
+    return makeTemplate(c.getContext("2d").getImageData(x,y,w,h),{id:crypto.randomUUID(),type:assetType,ref:(symbolRef.trim()||sourceName+(source==="reference"?" p."+page:"")).slice(0,250),minSize:Number(minSize),maxSize:Number(maxSize),threshold:Number(threshold)/100});
+  }
+  function addTemplate(){
+    setError("");setCatalogueNote("");
+    try{if(catalogue.length>=MAX_TEMPLATES)throw Error("Catalogue limit reached (24).");const t=currentTemplate();setCatalogue(old=>[...old,t]);setCatalogueNote("Template added. Export to reuse on other drawings.");}catch(e){setError(e.message);}
+  }
+  async function importCatalogue(e){
+    const f=e.target.files[0];e.target.value="";if(!f)return;
+    setError("");
+    try{if(f.size>1000000)throw Error("Catalogue exceeds 1 MB.");const next=parseCatalogue(await f.text());setCatalogue(next);setCatalogueNote(next.length+" templates imported.");}catch(e){setError(e.message);}
+  }
+  function exportCatalogue(){
+    const url=URL.createObjectURL(new Blob([JSON.stringify({version:1,templates:catalogue})],{type:"application/json"}));
+    const a=document.createElement("a");a.href=url;a.download="schemeworks-symbol-catalogue.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  async function search(batch=false){
+    if(busy||!targetCanvas)return;
     setBusy(true);setSearching(true);setError("");setProgress(0);
     const controller=new AbortController();cancel.current=controller;
     try{
-      const c=canvas.current;
-      const x=Math.floor(selection.left*c.width),y=Math.floor(selection.top*c.height);
-      const w=Math.ceil(selection.right*c.width)-x,h=Math.ceil(selection.bottom*c.height)-y;
-      if(w<5||h<5||w*h>1000000)throw new Error("Select a small rectangle around one complete symbol.");
-      const template=c.getContext("2d").getImageData(x,y,w,h);
+      const templates=batch?catalogue:[currentTemplate()];
       const target=targetCanvas.getContext("2d").getImageData(0,0,targetCanvas.width,targetCanvas.height);
-      const result=await findSymbolMatches(target,template,{minSize:Number(minSize),maxSize:Number(maxSize),
-        threshold:Number(threshold)/100,region:whole?undefined:region,signal:controller.signal,onProgress:setProgress});
-      if(mounted.current)onMatches({...result,type:assetType,ref:symbolRef.trim()});
+      const result=await scanCatalogue(target,templates,{region:whole?undefined:region,signal:controller.signal,onProgress:setProgress});
+      if(mounted.current)onMatches(result);
     }catch(err){if(mounted.current)setError(err.message);}
     finally{if(mounted.current){setBusy(false);setSearching(false);}cancel.current=null;}
   }
   return <div className="symbolBackdrop" role="presentation" onPointerDown={e=>e.stopPropagation()}>
     <section className="symbolDialog" role="dialog" aria-modal="true" aria-label="Experimental graphical symbol search">
-      <header className="symbolHeader"><div><strong>Find similar graphical symbols</strong><p>Experimental • local processing • engineer review required</p></div><button disabled={busy} onClick={onClose}>Close ×</button></header>
+      <header className="symbolHeader"><div><strong>Drawing intelligence · Symbol recognition</strong><p>Experimental • local processing • engineer review required</p></div><button disabled={busy} onClick={onClose}>Close ×</button></header>
       <div className="symbolLayout">
         <div className="symbolSource">
           <div className="chips">
@@ -132,7 +152,13 @@ export default function SymbolFinder({targetCanvas,region,onClose,onMatches}){
           <p className="note">Search compares shape across sizes and orientations. Results are unverified suggestions, not evidence that equipment exists. Some symbols will be missed or confused.</p>
           {error&&<p className="error" role="alert">{error}</p>}
           {searching&&<><progress max={1} value={progress}/><button onClick={()=>cancel.current?.abort()}>Cancel search</button></>}
-          <button className="calloffActive" disabled={!selection||busy} onClick={search}>{searching?"Searching…":"Search drawing"}</button>
+          <div className="chips"><button disabled={!selection||busy} onClick={()=>search(false)}>Search selected symbol</button><button disabled={!selection||busy||catalogue.length>=MAX_TEMPLATES} onClick={addTemplate}>Add to catalogue</button></div>
+          <h3>Reusable symbol catalogue ({catalogue.length}/{MAX_TEMPLATES})</h3>
+          <p className="note">Local only. Import/export authorised reference templates; they are not uploaded or shared automatically. Export before closing to keep them.</p>
+          <div className="chips"><button disabled={busy} onClick={()=>importRef.current?.click()}>Import catalogue</button><input type="file" accept=".json,application/json" hidden ref={importRef} onChange={importCatalogue}/><button disabled={busy||!catalogue.length} onClick={exportCatalogue}>Export catalogue</button></div>
+          {catalogueNote&&<p role="status">{catalogueNote}</p>}
+          {catalogue.map(t=><div key={t.id} className="linkrow"><span>{FAMILIES.find(([id])=>id===t.type)?.[1]} · {t.ref} · {t.minSize}–{t.maxSize}px</span><button disabled={busy} onClick={()=>setCatalogue(old=>old.filter(x=>x.id!==t.id))}>Remove</button></div>)}
+          <button className="calloffActive" disabled={!catalogue.length||busy} onClick={()=>search(true)}>{searching?"Scanning…":"Scan drawing with catalogue"}</button>
         </div>
       </div>
     </section>

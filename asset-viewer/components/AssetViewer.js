@@ -380,10 +380,10 @@ export default function AssetViewer({ context = null, initialPdf = null, onScrat
 
   function receiveSymbols(result) {
     openSection("suggestions");
-    const matches=result.matches.map(m=>({...m,id:"suggestion:"+crypto.randomUUID(),type:result.type,symbolRef:result.ref}));
+    const matches=result.matches.map(m=>({...m,id:"suggestion:"+crypto.randomUUID(),type:m.type||result.type,symbolRef:m.ref||result.ref}));
     setSymbolMatches(matches);
     setSymbolNotice(matches.length
-      ? matches.length+" graphical candidates"+(result.truncated?" (search capped at 150)":"")+". Click a dashed circle to add it for review."
+      ? matches.length+" graphical candidates"+(result.truncated?"  (one or more searches capped; results incomplete)":"")+". Click a dashed circle to add it for review."
       : "No graphical candidates at these settings. Try a tighter crop or a different size range.");
     setSymbolOpen(false);
     setMode("select");
@@ -475,7 +475,7 @@ export default function AssetViewer({ context = null, initialPdf = null, onScrat
         </select></label>}</div>}
         {fileName && canEdit && <>
           <button onClick={reextract} disabled={busy||saving}>Re-extract</button>
-          <button disabled={busy||saving} onClick={()=>{setMode("select");setSymbolOpen(true);}}>Find symbols (beta)</button>
+          <button disabled={busy||saving} onClick={()=>{setMode("select");setSymbolOpen(true);}}>Drawing intelligence (beta)</button>
           <button className={mode === "add" ? "calloffActive" : ""} aria-pressed={mode === "add"} disabled={busy||saving} onClick={() => {setDisplayMode("circles");setHighlightStart(null);setHighlightPreview(null);setMode(m => m === "add" ? "select" : "add");}}>＋ Add call-off</button>
           {mode !== "select" && <button onClick={() => {setMode("select");setHighlightStart(null);setHighlightPreview(null);}}>Cancel (Esc)</button>}
         </>}
