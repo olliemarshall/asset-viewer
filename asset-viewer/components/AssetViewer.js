@@ -2,6 +2,8 @@
 import Link from "next/link";
 import SymbolFinder from "./SymbolFinder";
 import CalloffMasterLink from "./CalloffMasterLink";
+import DrawingEngineeringActions from "./DrawingEngineeringActions";
+import {localDay} from "../lib/assurance-tracking";
 import AssetHighlight,{validRegion,centeredRegion} from "./AssetHighlight";
 import {validStencil,overlayGeometry} from "../lib/asset-geometry";
 import { useEffect, useRef, useState } from "react";
@@ -114,7 +116,8 @@ export default function AssetViewer({ context = null, initialPdf = null, onScrat
   const [assetSearch,setAssetSearch]=useState("");
   const canEdit=!context?.shared||!!sharedStore?.canEdit;
   const [selected, setSelected] = useState(null);
-  const [sections,setSections]=useState({suggestions:true,status:false,disciplines:false,assets:true,editor:true,classification:true,notes:false,links:false});
+  const [sections,setSections]=useState({suggestions:true,status:false,disciplines:false,assets:true,editor:true,classification:false,notes:false,links:false,master:false});
+  const [meeting,setMeeting]=useState(()=>({meetingType:"IDC",meetingRef:"",meetingDate:localDay(),attendees:""}));
   const toggleSection=key=>setSections(old=>({...old,[key]:!old[key]}));
   const openSection=key=>setSections(old=>old[key]?old:{...old,[key]:true});
   const [mode, setMode] = useState("select");
@@ -258,7 +261,7 @@ export default function AssetViewer({ context = null, initialPdf = null, onScrat
     const bucket = id.startsWith("manual:") ? "manual" : "overrides";
     setRecords(r => ({ ...r, [bucket]: { ...r[bucket], [id]: { ...r[bucket][id], ...patch } } }));
   }
-  function selectAsset(id) { setSelected(id); if(id){openSection("editor");setSidebarOpen(true);}setHighlightStart(null);setHighlightPreview(null); setMode("select"); setLinkTitle(""); setLinkUrl(""); }
+  function selectAsset(id) { setSelected(id); if(id){setSections(s=>({...s,editor:true,assets:false}));setSidebarOpen(true);}else setSections(s=>({...s,assets:true}));setHighlightStart(null);setHighlightPreview(null); setMode("select"); setLinkTitle(""); setLinkUrl(""); }
   function reveal(a) {
     setHidden(h => h.filter(s => s !== a.status));
     setDiscFilter(d => d.includes(a.discipline) ? d : [...d, a.discipline]);
@@ -558,6 +561,8 @@ export default function AssetViewer({ context = null, initialPdf = null, onScrat
           <SidebarSection className="selectedAssetSection" title={`Review · ${sel.label||"Untitled call-off"}`} open={sections.editor} onToggle={()=>toggleSection("editor")}
             action={<button type="button" onClick={() => selectAsset(null)} aria-label="Close call-off editor">Done ×</button>}>
             <div className="calloffEditorScroll">
+          <div className="compactAssetSummary"><strong>{typeLabel(sel.type)}</strong><span>{STATUS_COLOURS[safeStatus(sel.status)].label} · {sel.discipline}</span></div>
+          {sharedStore&&<DrawingEngineeringActions key={sel.id} store={{...sharedStore,onOpenRecord:sharedStore.onOpenRecord?record=>{if(!saving&&(!hasScratchChanges||window.confirm("Discard unsaved call-off changes and open the record?")))sharedStore.onOpenRecord(record);}:undefined}} calloff={sel} version={savedVersion} dirty={hasScratchChanges} disabled={busy||saving} meeting={meeting} setMeeting={setMeeting}/> }
           <fieldset className="calloffEditor" disabled={busy||saving}>
             <legend className="srOnly">Call-off details</legend>
             <span className="note">{sel.source==="symbol"?"Graphical candidate":sel.manual?"Manual call-off":"Extracted candidate"}</span>
@@ -568,10 +573,10 @@ export default function AssetViewer({ context = null, initialPdf = null, onScrat
             <label className="field">Asset type<select disabled={!canEdit} value={sel.type} onChange={e => update(sel.id,{type:e.target.value})}>{[...new Set(["unclassified", ...TYPES[sel.discipline], sel.type])].map(t => <option key={t} value={t}>{typeLabel(t)}</option>)}</select></label>
             <label className="field">Asset status<select disabled={!canEdit} value={safeStatus(sel.status)} onChange={e => { const status=e.target.value; update(sel.id,{status}); setHidden(h => h.filter(s => s !== status)); }}>{STATUS_ORDER.map(s => <option key={s} value={s}>{STATUS_COLOURS[s].label}</option>)}</select></label>
             </SidebarSection>
-            <p className="note">Blue glow highlights source ink; amber indicates unaccepted symbol suggestions. Neither colour represents engineering status.</p><p className="note">{validRegion(sel.highlight)?"Graphical region attached. Check that it contains only the intended asset.":getGeometry(sel)?.kind==="label"?"Only the reference text has been located. Define a tight region around the actual equipment to highlight it.":"Equipment geometry unavailable; small locator shown."}</p>
+            <details className="compactGeometry"><summary>Highlight &amp; position</summary><p className="note">Glow indicates source ink, not engineering status.</p><p className="note">{validRegion(sel.highlight)?"Graphical region attached. Check that it contains only the intended asset.":getGeometry(sel)?.kind==="label"?"Only the reference text has been located. Define a tight region around the actual equipment to highlight it.":"Equipment geometry unavailable; small locator shown."}</p>
             {canEdit&&<div className="chips"><button type="button" onClick={()=>{setDisplayMode("glow");setHighlightStart(null);setHighlightPreview(null);setMode("highlight");}}> {validRegion(sel.highlight)?"Redefine highlight":"Define asset highlight"}</button>{validRegion(sel.highlight)&&<button type="button" onClick={()=>update(sel.id,{highlight:null})}>Clear highlight</button>}</div>}
             {canEdit&&<p className="note calloffDragHelp">Switch to circles to reposition markers. Moving a marker clears its graphical region.</p>}
-            <div className="chips"><button type="button" disabled={!canEdit} onClick={removeSelected}>{sel.manual ? "Delete call-off" : "Dismiss candidate"}</button></div>
+            <div className="chips"><button type="button" disabled={!canEdit} onClick={removeSelected}>{sel.manual ? "Delete call-off" : "Dismiss candidate"}</button></div></details>
             <SidebarSection title="Owner and notes" open={sections.notes} onToggle={()=>toggleSection("notes")}>
             <label className="field">Owner<input readOnly={!canEdit} value={sel.owner || ""} onChange={e => update(sel.id,{owner:e.target.value})} /></label>
             <label className="field">Notes, decisions, minutes<textarea readOnly={!canEdit} rows={4} value={sel.notes || ""} onChange={e => update(sel.id,{notes:e.target.value})} /></label>
@@ -583,7 +588,7 @@ export default function AssetViewer({ context = null, initialPdf = null, onScrat
             </div>
             </SidebarSection>
           </fieldset>
-          {sharedStore&&<CalloffMasterLink key={sel.id} store={{...sharedStore,onOpenAsset:sharedStore.onOpenAsset?asset=>{if(!saving&&(!hasScratchChanges||window.confirm("Discard unsaved drawing call-off changes and open the master asset?")))sharedStore.onOpenAsset(asset);}:undefined,onOpenRecord:sharedStore.onOpenRecord?record=>{if(!saving&&(!hasScratchChanges||window.confirm("Discard unsaved drawing call-off changes and open the engineering record?")))sharedStore.onOpenRecord(record);}:undefined}} calloff={sel} version={savedVersion} dirty={hasScratchChanges} disabled={busy||saving}/>}
+          {sharedStore&&<SidebarSection title="Master asset & relationships" open={sections.master} onToggle={()=>toggleSection("master")}><CalloffMasterLink key={sel.id} store={{...sharedStore,onOpenAsset:sharedStore.onOpenAsset?asset=>{if(!saving&&(!hasScratchChanges||window.confirm("Discard unsaved drawing call-off changes and open the master asset?")))sharedStore.onOpenAsset(asset);}:undefined,onOpenRecord:sharedStore.onOpenRecord?record=>{if(!saving&&(!hasScratchChanges||window.confirm("Discard unsaved drawing call-off changes and open the engineering record?")))sharedStore.onOpenRecord(record);}:undefined}} calloff={sel} version={savedVersion} dirty={hasScratchChanges} disabled={busy||saving}/></SidebarSection>}
             </div>
           </SidebarSection>
         ) : fileName && <p className="note">{canEdit?"Select a highlighted asset or choose Add call-off to outline one.":"Select an asset highlight or locator to inspect its details."}</p>}
