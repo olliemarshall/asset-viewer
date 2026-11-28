@@ -39,7 +39,7 @@ begin
  begin perform public.add_deliverable_relationship(pid,did,dver,null,other_issue,'issue','Other');raise exception 'Cross-project record accepted';exception when raise_exception then if sqlerrm<>'Assurance record not available in project' then raise;end if;end;
  begin perform public.add_deliverable_relationship(pid,did,dver,null,appt,'evidence','Appointment');raise exception 'Restricted appointment linked';exception when raise_exception then if sqlerrm<>'Assurance record not available in project' then raise;end if;end;
  begin update public.deliverable_relationships set note='Forged' where id=lid;raise exception 'Direct write accepted';exception when insufficient_privilege then null;end;
- update public.assurance_records set details=jsonb_build_object('revision','P02') where id=did returning version into dver;
+ update public.assurance_records set details=jsonb_build_object('revision','P02'),version=dver+1 where id=did and version=dver returning version into dver;
  if not exists(select 1 from public.deliverable_relationships where id=lid and deliverable_revision='P01') then raise exception 'Historical association overwritten';end if;
  perform public.add_deliverable_relationship(pid,did,dver,null,issue,'issue','Reconciled new revision');
  perform set_config('request.jwt.claim.sub',v::text,true);
