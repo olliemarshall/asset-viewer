@@ -2,7 +2,7 @@
 import {useMemo,useState} from "react";
 import {buildProgrammeRegister,programmeMetrics,filterProgramme,isSummary} from "../lib/programme-register";
 const delta=v=>v===null?"—":v>0?"+"+v+"d":v+"d";
-export default function ProgrammeRegister({programme,onExport,exporting}){
+export default function ProgrammeRegister({programme,onExport,exporting,shared=false}){
  const rows=useMemo(()=>buildProgrammeRegister(programme.activities),[programme]);
  const m=programmeMetrics(rows);
  const [search,setSearch]=useState(""),[kind,setKind]=useState("all"),[variance,setVariance]=useState("all"),[collapsed,setCollapsed]=useState([]),[limit,setLimit]=useState(200);
@@ -11,7 +11,7 @@ export default function ProgrammeRegister({programme,onExport,exporting}){
  const filtered=!!search.trim()||kind!=="all"||variance!=="all";
  const card=(label,count,action,active)=><button type="button" className={"managementCard"+(active?" active":"")} onClick={()=>{action();setLimit(200);}}><span>{label}</span><strong>{count}</strong></button>;
  return <section className="swFormPanel programmeRegister">
- <div className="swSectionHeader"><div><h3>Programme register · local review</h3><p className="note">{rows.length} candidate schedule rows · {(programme.layouts||[]).join(", ")} · not an approved programme</p></div><button className="swPrimary" disabled={exporting} onClick={onExport}>{exporting?"Creating workbook…":"Export Excel (.xlsx)"}</button></div>
+ <div className="swSectionHeader"><div><h3>Programme register · {shared?"shared snapshot":"local review"}</h3><p className="note">{rows.length} candidate schedule rows · {(programme.layouts||[]).join(", ")} · not formal programme acceptance</p></div><button className="swPrimary" disabled={exporting} onClick={onExport}>{exporting?"Creating workbook…":"Export Excel (.xlsx)"}</button></div>
  <div className="managementCards">
  {card("Activity candidates",m.activities,()=>{setKind("all");setVariance("all");setSearch("");},kind==="all"&&variance==="all")}
  {card("Milestone candidates",m.milestones,()=>{setKind("milestone");setVariance("all");setSearch("");},kind==="milestone")}
@@ -33,7 +33,7 @@ export default function ProgrammeRegister({programme,onExport,exporting}){
  {visible.slice(0,limit).map(r=><tr key={r.key} className={isSummary(r)?"programmeSummary":""}><td>{r.id||"—"}</td><td style={{paddingLeft:8+Math.min(r.depth,12)*12}} title={r.wbsPath}>{isSummary(r)&&<button type="button" aria-label={(collapsed.includes(r.key)?"Expand ":"Collapse ")+r.name} aria-expanded={!collapsed.includes(r.key)} disabled={filtered} onClick={()=>toggle(r.key)}>{collapsed.includes(r.key)?"▸":"▾"}</button>} {r.name}</td><td>{r.kind||"Candidate"}</td><td>{r.milestone||"—"}</td><td>{r.duration||"—"}</td><td>{r.start||"—"}</td><td>{r.finish||"—"}</td><td>{r.baselineStart||"—"}</td><td>{r.baselineFinish||"—"}</td><td className={r.startVariance>0?"programmeLater":r.startVariance<0?"programmeEarlier":""}>{delta(r.startVariance)}</td><td className={r.finishVariance>0?"programmeLater":r.finishVariance<0?"programmeEarlier":""}>{delta(r.finishVariance)}</td><td>{r.page}</td><td><details><summary>Review</summary><p>{r.review}</p><p className="note">{r.raw}</p></details></td></tr>)}
  </tbody></table>{!visible.length&&<p className="swEmpty">No matching schedule rows. Review extraction warnings or change filters.</p>}</div>
  {visible.length>limit&&<button onClick={()=>setLimit(n=>n+200)}>Show more ({visible.length-limit} remaining)</button>}
- <p className="note">Excel contains the full register, not just filtered rows. Nothing is saved to the shared project.</p>
- <details><summary>Extraction warnings ({programme.warnings.length})</summary>{programme.warnings.slice(0,100).map((w,i)=><p key={i} className="note">Page {w.page}: {w.reason}{w.line?" · "+w.line:""}</p>)}{programme.warnings.length>100&&<p className="note">All warnings are included in Excel.</p>}</details>
+ <p className="note">Excel contains the full register, not just filtered rows. {shared?"Immutable shared snapshot; original PDF and raw warning text are not stored.":"Nothing is saved to the shared project."}</p>
+ <details><summary>Extraction warnings ({programme.warningCount??programme.warnings.length})</summary>{shared&&<p className="note">Warning count recorded at import; original warning text is not stored.</p>}{programme.warnings.slice(0,100).map((w,i)=><p key={i} className="note">Page {w.page}: {w.reason}{w.line?" · "+w.line:""}</p>)}{programme.warnings.length>100&&<p className="note">All warnings are included in Excel.</p>}</details>
  </section>;
 }
